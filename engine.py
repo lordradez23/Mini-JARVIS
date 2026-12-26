@@ -23,17 +23,17 @@ def is_yes(text):
     """True only when the reply starts with a clear yes."""
     return bool(re.match(r"(yes|confirm)\b", text.strip().lower()))
 
-def report_state(status, text=""):
-    """Sends current Jarvis state to the HUD server."""
+def report_state(status, **details):
+    """Sends current Jarvis state to the HUD; text already on screen stays unless replaced."""
     try:
-        requests.post(HUD_URL, json={"status": status, "text": text}, timeout=0.08)
+        requests.post(HUD_URL, json={"status": status, **details}, timeout=0.08)
     except:
         pass
 
 def speak(text):
     """Converts text to speech with thread-safe initialization."""
     print(f"\nJarvis: {text}")
-    report_state("speaking", text)
+    report_state("speaking", text=text)
 
     try:
         engine = pyttsx3.init()
@@ -62,7 +62,7 @@ def listen():
     Runs a background thread waiting for voice input while polling
     for HUD input simultaneously.
     """
-    report_state("listening", "Awaiting your command, Anointed...")
+    report_state("listening")
     print("\n" + "─" * 50)
     print("  🎤  LISTENING (Speak now, or use the HUD browser) ...")
     print("─" * 50)
@@ -102,17 +102,17 @@ def listen():
         if query:
             done.set()
             print(f"\n  [HUD Input] Anointed typed: {query}")
-            report_state("recognizing", f"Processing: {query}")
+            report_state("recognizing", said=query, text="")
             return query.lower()
         done.wait(timeout=0.1)
 
     # Check if we got something from the microphone
     query = query_result[0]
     if not query:
-        report_state("idle", "No input received.")
+        report_state("idle")
         return "none"
 
     print(f"\n  Anointed said: {query}")
-    report_state("recognizing", f"Processing: {query}")
+    report_state("recognizing", said=query, text="")
     return query.lower()
 

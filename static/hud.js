@@ -1,120 +1,151 @@
-/* ─── Transcript History (rolling 3 lines) ─────────────────── */
-const transcriptHistory = [];
+const $ = id => document.getElementById(id);
+const POLL_MS = 100;
+const LABELS = { idle: 'Standing by', listening: 'Listening', recognizing: 'Thinking', speaking: 'Speaking' };
 
-function pushTranscript(text) {
-    if (!text || text === transcriptHistory[transcriptHistory.length - 1]) return;
-    transcriptHistory.push(text);
-    if (transcriptHistory.length > 3) transcriptHistory.shift();
+/* ── Reactor: the outer ring is a recording of the conversation ───────── */
+const TICKS = 200;  // 20 seconds, one tick per poll
+const history = Array.from({ length: TICKS }, () => ({ you: 0, jarvis: 0 }));
+const canvas = $('reactor');
+const ctx = canvas.getContext('2d');
+const calm = matchMedia('(prefers-reduced-motion: reduce)');
+let glow = 0;
+let status = 'offline';
 
-    const lines = [
-        document.getElementById('tlog-2'),
-        document.getElementById('tlog-1'),
-        document.getElementById('tlog-0'),
-    ];
+function draw(now) {
+    const size = canvas.clientWidth * devicePixelRatio;
+    if (canvas.width !== size) canvas.width = canvas.height = size;
+    const R = size / 2;
+    ctx.setTransform(1, 0, 0, 1, R, R);
+    ctx.clearRect(-R, -R, size, size);
 
-    const padded = ['', '', ...transcriptHistory].slice(-3);
-    padded.forEach((msg, i) => { if (lines[i]) lines[i].textContent = msg; });
-}
+    const latest = history[TICKS - 1];
+    const breath = calm.matches ? 0 : Math.sin(now / 1100) * 0.04;
+    const target = status === 'offline' ? 0.05 : 0.42 + breath + latest.jarvis * 0.9;
+    glow += (target - glow) * 0.14;
 
-/* ─── Stat Bar Updater ─────────────────────────────────────── */
-function setBar(barId, valId, rawValue) {
-    const bar = document.getElementById(barId);
-    const lbl = document.getElementById(valId);
-    const num = parseFloat(rawValue) || 0;
+    // Newest sound is at the top; older sound moves clockwise and fades
+    ctx.lineCap = 'round';
+    ctx.lineWidth = R * 0.011;
+    history.forEach(({ you, jarvis }, i) => {
+        const age = TICKS - 1 - i;
+        ctx.save();
+        ctx.rotate(age / TICKS * Math.PI * 2);
+        ctx.globalAlpha = 1 - age / TICKS * 0.8;
+        ctx.strokeStyle = jarvis > you ? '#e4f7ff' : '#f3b74a';
+        ctx.beginPath();
+        ctx.moveTo(0, -R * (0.79 + you * 0.19));
+        ctx.lineTo(0, -R * (0.785 - jarvis * 0.15));
+        ctx.stroke();
+        ctx.restore();
+    });
 
-    if (lbl) lbl.textContent = rawValue || '—';
-    if (!bar) return;
+    // Arc light, brightening with Jarvis's voice
+    const halo = ctx.createRadialGradient(0, 0, R * 0.1, 0, 0, R * (0.5 + glow * 0.3));
+    halo.addColorStop(0, `rgba(228, 247, 255, ${Math.min(glow * 1.1, 0.95)})`);
+    halo.addColorStop(0.45, `rgba(160, 222, 255, ${Math.min(glow * 0.5, 0.6)})`);
+    halo.addColorStop(1, 'rgba(160, 222, 255, 0)');
+    ctx.globalCompositeOperation = 'lighter';  // adds light, where normal blending turns red to grey
+    ctx.fillStyle = halo;
+    ctx.beginPath();
+    ctx.arc(0, 0, R * 0.8, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.globalCompositeOperation = 'source-over';
 
-    bar.style.width = Math.min(num, 100) + '%';
-    bar.classList.remove('warn', 'danger');
-    if (num >= 90) bar.classList.add('danger');
-    else if (num >= 70) bar.classList.add('warn');
-}
-
-/* ─── Uptime Counter ───────────────────────────────────────── */
-const startTime = Date.now();
-function updateUptime() {
-    const el = document.getElementById('uptime-display');
-    if (!el) return;
-    const elapsed = Math.floor((Date.now() - startTime) / 1000);
-    const h = String(Math.floor(elapsed / 3600)).padStart(2, '0');
-    const m = String(Math.floor((elapsed % 3600) / 60)).padStart(2, '0');
-    const s = String(elapsed % 60).padStart(2, '0');
-    el.textContent = `${h}:${m}:${s}`;
-}
-setInterval(updateUptime, 1000);
-
-/* ─── Date String ──────────────────────────────────────────── */
-function updateDate() {
-    const el = document.getElementById('date-stat');
-    if (!el) return;
-    const now = new Date();
-    el.textContent = now.toLocaleDateString('en-GB', {
-        weekday: 'short', day: '2-digit', month: 'short', year: 'numeric'
-    }).toUpperCase();
-}
-updateDate();
-
-/* ─── HUD State Sync ───────────────────────────────────────── */
-let lastStatus = '';
-
-async function updateHUD() {
-    try {
-        const res   = await fetch('/state');
-        const state = await res.json();
-
-        /* Status text + class */
-        const container  = document.getElementById('hud-container');
-        const statusText = document.getElementById('status-text');
-        const headerStat = document.getElementById('header-status');
-        const status     = (state.status || 'idle').toLowerCase();
-
-        if (status !== lastStatus) {
-            container.classList.remove('listening', 'speaking', 'recognizing');
-            if (status !== 'idle') container.classList.add(status);
-            lastStatus = status;
-            setParticleStatus(status);
+    // Ten coils, like the chest piece
+    for (let i = 0; i < 10; i++) {
+        ctx.save();
+        ctx.rotate((i + 0.5) * Math.PI / 5);
+        ctx.beginPath();
+        ctx.arc(0, 0, R * 0.57, -0.235, 0.235);
+        ctx.arc(0, 0, R * 0.44, 0.2, -0.2, true);
+        ctx.closePath();
+        ctx.fillStyle = '#f3b74a';
+        ctx.globalAlpha = 0.5 + Math.min(glow, 1) * 0.5;
+        ctx.fill();
+        ctx.globalAlpha = 1;
+        ctx.strokeStyle = '#4a070d';
+        ctx.lineWidth = R * 0.01;
+        for (const r of [0.475, 0.505, 0.535]) {
+            ctx.beginPath();
+            ctx.arc(0, 0, R * r, -0.21, 0.21);
+            ctx.stroke();
         }
-
-        const label = status.charAt(0).toUpperCase() + status.slice(1);
-        if (statusText) statusText.textContent = label.toUpperCase();
-        if (headerStat) headerStat.textContent = status === 'idle' ? 'STANDBY' : label.toUpperCase();
-
-        /* Transcript */
-        if (state.text) pushTranscript(state.text);
-
-        /* Stats */
-        if (state.stats) {
-            const cpuRaw  = String(state.stats.cpu  || '0%').replace('%', '');
-            const ramRaw  = String(state.stats.ram  || '0%').replace('%', '');
-            const tempRaw = state.stats.temp || '—';
-
-            setBar('cpu-bar', 'cpu-val', state.stats.cpu  || '—');
-            setBar('ram-bar', 'ram-val', state.stats.ram  || '—');
-
-            const tempEl = document.getElementById('temp-val');
-            if (tempEl) tempEl.textContent = tempRaw;
-
-            const coreEl = document.getElementById('core-temp');
-            if (coreEl) coreEl.textContent = `CORE TEMP: ${tempRaw}`;
-
-            const batEl = document.getElementById('battery-val');
-            if (batEl) batEl.textContent = state.stats.battery || '—';
-        }
-
-        /* Environment */
-        if (state.env) {
-            const timeEl    = document.getElementById('time-stat');
-            const weatherEl = document.getElementById('weather-stat');
-            if (timeEl)    timeEl.textContent    = state.env.time    || '—';
-            if (weatherEl) weatherEl.textContent = (state.env.weather || 'UNKNOWN').toUpperCase();
-        }
-
-    } catch (err) {
-        console.error('HUD Sync Error:', err);
+        ctx.restore();
     }
+
+    ctx.beginPath();
+    ctx.arc(0, 0, R * 0.36, 0, Math.PI * 2);
+    ctx.strokeStyle = '#f3b74a';
+    ctx.lineWidth = R * 0.018;
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(0, 0, R * (0.2 + Math.min(glow, 1.2) * 0.06), 0, Math.PI * 2);
+    ctx.fillStyle = `rgba(255, 255, 255, ${Math.min(0.2 + glow, 1)})`;
+    ctx.fill();
+
+    requestAnimationFrame(draw);
 }
 
-/* ─── Init ─────────────────────────────────────────────────── */
-updateHUD();
-setInterval(updateHUD, 1000);
+/* ── State ────────────────────────────────────────────────────────────── */
+function show(state) {
+    status = state.status;
+    document.body.dataset.status = status;
+    // Setting only on change keeps screen readers from repeating themselves
+    const set = (id, text) => { if ($(id).textContent !== text) $(id).textContent = text; };
+    set('status', LABELS[status] || 'Not connected');
+
+    if (state.stats) {
+        set('said', state.said || '');
+        const reply = state.text || (state.said ? '' : 'Say something to Jarvis.');
+        set('reply', reply);
+        $('reply').className = reply.length > 260 ? 'longer' : reply.length > 90 ? 'long' : '';
+        for (const id of ['cpu', 'ram', 'battery']) set(id, state.stats[id] || '–');
+    }
+
+    const hint = status === 'offline' ? "Jarvis isn't running. Start main.py and this page will reconnect."
+        : state.mic_silent ? 'Your microphone is silent. Check that it isn\'t muted in Windows sound settings.' : '';
+    set('hint', hint);
+    $('hint').hidden = !hint;
+
+    // Speech is quiet on a linear scale, so lift the low end
+    const { you = 0, jarvis = 0 } = state.levels || {};
+    history.shift();
+    history.push({ you: Math.sqrt(you), jarvis: Math.sqrt(jarvis) });
+}
+
+async function poll() {
+    try {
+        show(await (await fetch('/state')).json());
+    } catch {
+        show({ status: 'offline' });
+    }
+    setTimeout(poll, POLL_MS);
+}
+
+function tick() {
+    const now = new Date();
+    $('date').textContent = now.toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' });
+    $('time').textContent = now.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
+}
+
+$('command').addEventListener('submit', async event => {
+    event.preventDefault();
+    const input = $('command-input');
+    const command = input.value.trim();
+    if (!command) return;
+    try {
+        await fetch('/input', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ command })
+        });
+        input.value = '';
+    } catch {
+        // The text stays in the box, and the poll shows that Jarvis is offline
+    }
+});
+
+tick();
+setInterval(tick, 1000);
+poll();
+requestAnimationFrame(draw);

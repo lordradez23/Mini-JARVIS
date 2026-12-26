@@ -26,5 +26,7 @@ def close_app(app_name):
     # taskkill treats * as a wildcard, so only plain names may reach it
     if not re.fullmatch(r"[\w .+-]+", app_name):
         return "That doesn't look like a valid application name."
-    subprocess.run(["taskkill", "/F", "/IM", f"{app_name}.exe"])
-    return f"Attempted to close {app_name}."
+    result = subprocess.run(["taskkill", "/F", "/IM", f"{app_name}.exe"], capture_output=True)
+    if result.returncode:
+        return f"Nothing was closed: Windows could not close a program called {app_name}.exe."
+    return f"Closed {app_name}."

@@ -3,178 +3,47 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>JARVIS — Holographic Interface</title>
-    <meta name="description" content="Mini JARVIS real-time HUD — system stats, AI status, and command interface.">
+    <title>Jarvis</title>
+    <meta name="description" content="Talk with Jarvis, a voice assistant for your PC.">
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='16' fill='%237d0f18'/%3E%3Ccircle cx='16' cy='16' r='11' fill='none' stroke='%23f3b74a' stroke-width='3'/%3E%3Ccircle cx='16' cy='16' r='6' fill='%23fff'/%3E%3C/svg%3E">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Saira:wdth,wght@75..125,300..700&display=swap">
     <link rel="stylesheet" href="/static/style.css">
 </head>
-<body>
-<div id="hud-container">
+<body data-status="idle">
 
-    <!-- Particles Background -->
-    <canvas id="particles"></canvas>
+<header>
+    <h1>Jarvis</h1>
+    <p><span id="date"></span> <time id="time"></time></p>
+</header>
 
-    <!-- Scanlines Overlay -->
-    <div class="scanline"></div>
+<main>
+    <section class="core" aria-label="Voice activity">
+        <canvas id="reactor" role="img" aria-label="A ring showing the last few seconds of conversation"></canvas>
+        <p id="status" role="status">Standing by</p>
+    </section>
 
-    <!-- Corner Bracket Accents -->
-    <div class="corner corner-tl"></div>
-    <div class="corner corner-tr"></div>
-    <div class="corner corner-bl"></div>
-    <div class="corner corner-br"></div>
+    <section class="talk" aria-label="Conversation">
+        <p id="said"></p>
+        <p id="reply" aria-live="polite"></p>
+        <p id="hint" role="alert" hidden></p>
+    </section>
+</main>
 
-    <!-- ── Header Bar ─────────────────────────────────────── -->
-    <div id="header-bar">
-        <div class="hdr-left">
-            <div class="hdr-logo">J.A.R.V.I.S</div>
-            <div class="hdr-sub">JUST A RATHER VERY INTELLIGENT SYSTEM</div>
-        </div>
-        <div class="hdr-right">
-            <div>NEURAL UPLINK &nbsp;<span id="uptime-display">00:00:00</span></div>
-            <div>BUILD &nbsp;<span>MK-VII</span></div>
-            <div>STATUS &nbsp;<span id="header-status">ONLINE</span></div>
-        </div>
-    </div>
+<footer>
+    <form id="command">
+        <label for="command-input" class="visually-hidden">Message to Jarvis</label>
+        <input id="command-input" type="text" placeholder="Type instead of talking" autocomplete="off">
+        <button type="submit">Send</button>
+    </form>
+    <dl>
+        <div><dt>CPU</dt><dd id="cpu">–</dd></div>
+        <div><dt>Memory</dt><dd id="ram">–</dd></div>
+        <div><dt>Battery</dt><dd id="battery">–</dd></div>
+    </dl>
+</footer>
 
-    <!-- ── Main Overlay Grid ──────────────────────────────── -->
-    <div id="overlay">
-
-        <!-- Left Panel — System Stats -->
-        <div class="panel left-panel">
-            <div class="panel-title">System Telemetry</div>
-
-            <div class="stat-row">
-                <div class="stat-label">CPU LOAD <span id="cpu-val">0%</span></div>
-                <div class="stat-bar-track">
-                    <div class="stat-bar-fill" id="cpu-bar"></div>
-                </div>
-            </div>
-
-            <div class="stat-row">
-                <div class="stat-label">RAM USAGE <span id="ram-val">0%</span></div>
-                <div class="stat-bar-track">
-                    <div class="stat-bar-fill" id="ram-bar"></div>
-                </div>
-            </div>
-
-            <div class="stat-divider"></div>
-
-            <div class="stat-plain">
-                <span class="lbl">CORE TEMP</span>
-                <span class="val" id="temp-val">— °C</span>
-            </div>
-
-            <div class="stat-plain">
-                <span class="lbl">BATTERY</span>
-                <span class="val" id="battery-val">—</span>
-            </div>
-        </div>
-
-        <!-- Centre — Ring System + Status -->
-        <div class="ring-system">
-            <div class="ring r1"></div>
-            <div class="ring r2"></div>
-            <div class="ring r3"></div>
-            <div class="ring r4"></div>
-            <div id="glow-ring"></div>
-
-            <div id="status-panel">
-                <div id="status-label">SYSTEM STATE</div>
-                <div id="status-text">IDLE</div>
-                <div class="status-dot"></div>
-                <div id="core-temp">CORE TEMP: N/A</div>
-            </div>
-        </div>
-
-        <!-- Right Panel — Environment -->
-        <div class="panel right-panel">
-            <div class="panel-title">Environment</div>
-
-            <div class="env-row">
-                <div class="stat-plain" style="text-align:right;">
-                    <span class="lbl">LOCAL TIME</span>
-                    <span class="val" id="time-stat">00:00:00</span>
-                </div>
-            </div>
-
-            <div class="env-row">
-                <div class="stat-plain" style="text-align:right;">
-                    <span class="lbl">DATE</span>
-                    <span class="val" id="date-stat">—</span>
-                </div>
-            </div>
-
-            <div class="stat-divider"></div>
-
-            <div class="env-row">
-                <div class="stat-plain" style="text-align:right;">
-                    <span class="lbl">CONDITIONS</span>
-                    <span class="val" id="weather-stat">FETCHING...</span>
-                </div>
-            </div>
-        </div>
-
-        <!-- Footer — Transcript + Command Bar -->
-        <div id="footer-area">
-
-            <!-- Transcript -->
-            <div id="transcript-panel">
-                <div class="transcript-header">Neural Link Transcript</div>
-                <div id="transcript-log">
-                    <div class="transcript-line older" id="tlog-2"></div>
-                    <div class="transcript-line old"   id="tlog-1"></div>
-                    <div class="transcript-line cursor-blink" id="tlog-0">Awaiting your command, Anointed...</div>
-                </div>
-            </div>
-
-            <!-- Command Input -->
-            <div id="command-bar">
-                <div id="cmd-prefix">CMD &gt;</div>
-                <input
-                    id="command-input"
-                    type="text"
-                    placeholder="Enter command, Anointed..."
-                    autocomplete="off"
-                    spellcheck="false"
-                />
-                <button id="command-submit">TRANSMIT</button>
-            </div>
-
-            <!-- Feedback Toast -->
-            <div id="cmd-feedback">COMMAND TRANSMITTED</div>
-
-            <div id="bottom-spacer"></div>
-        </div>
-
-    </div><!-- /#overlay -->
-</div><!-- /#hud-container -->
-
-<script src="/static/particles.js"></script>
 <script src="/static/hud.js"></script>
-<script>
-    /* ── Command Submission ── */
-    const input    = document.getElementById('command-input');
-    const btn      = document.getElementById('command-submit');
-    const feedback = document.getElementById('cmd-feedback');
-
-    async function sendCommand() {
-        const text = input.value.trim();
-        if (!text) return;
-        input.value = '';
-        try {
-            await fetch('/input', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ command: text })
-            });
-            feedback.style.opacity = '1';
-            setTimeout(() => feedback.style.opacity = '0', 2000);
-        } catch (e) {
-            console.error('Failed to send command:', e);
-        }
-    }
-
-    btn.addEventListener('click', sendCommand);
-    input.addEventListener('keydown', e => { if (e.key === 'Enter') sendCommand(); });
-</script>
 </body>
 </html>

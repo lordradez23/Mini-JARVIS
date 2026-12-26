@@ -33,7 +33,7 @@ Mini JARVIS is a desktop AI assistant that combines:
 - **Google Gemini 2.0 Flash** for natural language understanding and conversational AI
 - **pyttsx3 Text-to-Speech** for spoken responses delivered in a calm, masculine voice
 - **Intelligent Intent Routing** — Gemini classifies each command into an action when the built-in keywords don't match
-- **Live HUD Dashboard** — A sci-fi browser interface showing system stats, live status, and a command input bar
+- **Live HUD Dashboard** — An arc reactor in your browser that moves with both voices, showing the conversation and system stats
 - **Voice and Text Input** — Speak, or type in the HUD browser UI
 
 ---
@@ -54,7 +54,7 @@ Mini JARVIS is a desktop AI assistant that combines:
 | **Weather** | Real-time weather by city/location |
 | **Mini Games** | Rock-Paper-Scissors, coin flip, dice roll |
 | **Conversation** | Full conversational AI with JARVIS personality |
-| **Live HUD** | Real-time CPU, RAM, temp, clock, status display |
+| **Live HUD** | Conversation, voice levels, CPU, memory, battery, clock |
 
 ---
 
@@ -81,9 +81,8 @@ Mini_jarvis/
 │   └── index.html        # HUD browser interface
 │
 ├── static/
-│   ├── style.css         # Sci-fi HUD styling
-│   ├── hud.js            # HUD state polling & animation logic
-│   └── particles.js      # Background particle animation
+│   ├── style.css         # HUD styling
+│   └── hud.js            # HUD state polling & arc reactor
 │
 ├── .env                  # API keys (never commit this)
 ├── requirements.txt      # Python dependencies
@@ -206,7 +205,7 @@ Open your browser and navigate to:
 ```
 http://127.0.0.1:5000
 ```
-A sci-fi HUD dashboard will appear. Use the **command input bar at the bottom** of the screen — type your command and press **Enter** or click **SEND**.
+To type instead of talking, use the box at the bottom, then press **Enter** or click **Send**.
 
 > Jarvis will always **speak the response aloud** via TTS, regardless of which input method you use.
 
@@ -274,7 +273,7 @@ The I/O layer:
 ### `hud_server.py`
 A Flask web server with three routes:
 - `GET /` — Serves the HUD dashboard HTML
-- `GET/POST /state` — Reads or updates the global Jarvis state (status, text, CPU, RAM, time, weather)
+- `GET/POST /state` — Reads or updates the global Jarvis state (status, conversation, voice levels, CPU, memory, battery)
 - `POST /input` — Receives commands from the browser UI and queues them for `listen()`
 
 ### `actions/system.py`
@@ -304,15 +303,14 @@ A Flask web server with three routes:
 
 The visual HUD runs at `http://127.0.0.1:5000` and displays:
 
-| Panel | Content |
+| Part | What it shows |
 |---|---|
-| **Centre** | Current Jarvis status (IDLE / LISTENING / SPEAKING / RECOGNIZING) |
-| **Left Panel** | Live CPU % and RAM % |
-| **Right Panel** | Current time and system weather/status |
-| **Bottom Transcript** | Last spoken text or processing state |
-| **Command Bar** | Text input field for submitting commands from the browser |
+| **Arc reactor** | Glows with Jarvis's voice. The ring around it is the last 20 seconds of live conversation: gold is you, white is Jarvis |
+| **Conversation** | What you said, in gold, and Jarvis's reply |
+| **Message box** | Type here instead of talking |
+| **Bottom right** | CPU, memory and battery |
 
-The HUD auto-polls `/state` every second to reflect real-time system changes.
+It also warns you when your microphone is silent, for example when it is muted in Windows. The voice ring and this warning need live conversation mode. The page checks `/state` ten times a second.
 
 ---
 

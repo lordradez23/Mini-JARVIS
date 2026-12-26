@@ -11,15 +11,11 @@ log.setLevel(logging.ERROR)
 # Global state to share with the frontend
 jarvis_state = {
     "status": "idle",  # idle, listening, recognizing, speaking
-    "text": "Awaiting input...",
+    "text": "",
+    "said": "",
     "stats": {
         "cpu": "0%",
-        "ram": "0%",
-        "temp": "N/A"
-    },
-    "env": {
-        "weather": "Fetching...",
-        "time": "00:00:00"
+        "ram": "0%"
     }
 }
 

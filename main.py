@@ -34,17 +34,11 @@ def main():
             try:
                 cpu = f"{psutil.cpu_percent()}%"
                 ram = f"{psutil.virtual_memory().percent}%"
-                temp = "N/A"  # psutil has no temperature sensor on Windows
                 battery = psutil.sensors_battery()
                 battery = f"{battery.percent}%" if battery else "N/A"
                 
-                now = datetime.datetime.now().strftime("%H:%M:%S")
-                
-                # Fetch recent weather from HUD state or mock if too frequent
-                # For now, just send hardware
                 requests.post("http://127.0.0.1:5000/state", json={
-                    "stats": {"cpu": cpu, "ram": ram, "temp": temp, "battery": battery},
-                    "env": {"time": now, "weather": "Operational"}
+                    "stats": {"cpu": cpu, "ram": ram, "battery": battery}
                 }, timeout=1)
             except:
                 pass
@@ -295,4 +289,7 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except KeyboardInterrupt:
+        print("Jarvis stopped.")

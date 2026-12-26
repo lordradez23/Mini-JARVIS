@@ -89,7 +89,9 @@ class Actions(unittest.TestCase):
                 actions.close_app(bad)
             run.assert_not_called()
             actions.close_app("notepad")
-            run.assert_called_once_with(["taskkill", "/F", "/IM", "notepad.exe"])
+            self.assertEqual(run.call_args.args[0], ["taskkill", "/F", "/IM", "notepad.exe"])
+            run.return_value.returncode = 128
+            self.assertIn("Nothing was closed", actions.close_app("browser"))
             shell.assert_not_called()
 
     def test_news_key_comes_from_env(self):
@@ -155,6 +157,20 @@ class LiveConversation(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(talk.speaker.active)
         talk.handle(None, spoken(done=True))
         self.assertFalse(talk.speaker.active)
+
+    async def test_hud_gets_levels_and_muted_mic_warning(self):
+        talk = conversation.Conversation()
+        state = conversation.hud_server.jarvis_state = {}
+        talk.mic_heard_at -= 10
+        talk.hear(b"\x01\x00" * 4)
+        job = asyncio.create_task(talk.watch_hud(None))
+        await asyncio.sleep(0.02)
+        self.assertTrue(state["mic_silent"])
+        talk.hear(b"\x00\x40" * 4)
+        await asyncio.sleep(0.1)
+        job.cancel()
+        self.assertFalse(state["mic_silent"])
+        self.assertEqual(state["levels"], {"you": 0.5, "jarvis": 0})
 
     async def test_mic_is_muted_only_on_open_speakers(self):
         for headphones, sent in [(False, bytes(4)), (True, b"loud")]:
