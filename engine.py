@@ -1,3 +1,4 @@
+import re
 import requests
 import pyttsx3
 import threading
@@ -12,6 +13,15 @@ def push_hud_input(text):
     """Called by hud_server when a command is submitted via the browser UI."""
     with _hud_input_lock:
         _hud_input_queue.append(text)
+
+def pop_hud_input():
+    """Returns the oldest command typed in the HUD, or None."""
+    with _hud_input_lock:
+        return _hud_input_queue.pop(0) if _hud_input_queue else None
+
+def is_yes(text):
+    """True only when the reply starts with a clear yes."""
+    return bool(re.match(r"(yes|confirm)\b", text.strip().lower()))
 
 def report_state(status, text=""):
     """Sends current Jarvis state to the HUD server."""
@@ -78,6 +88,8 @@ def listen():
             print(f"  [Mic] Service error: {e}")
         except Exception as e:
             print(f"  [Mic] Microphone error: {e}")
+            # Keep listen() open for HUD input instead of spinning on a broken mic
+            done.wait(timeout=10)
         finally:
             done.set()
 
@@ -86,13 +98,12 @@ def listen():
 
     # Poll every 100ms for either microphone input or HUD input
     while not done.is_set():
-        with _hud_input_lock:
-            if _hud_input_queue:
-                query = _hud_input_queue.pop(0)
-                done.set()
-                print(f"\n  [HUD Input] Anointed typed: {query}")
-                report_state("recognizing", f"Processing: {query}")
-                return query.lower()
+        query = pop_hud_input()
+        if query:
+            done.set()
+            print(f"\n  [HUD Input] Anointed typed: {query}")
+            report_state("recognizing", f"Processing: {query}")
+            return query.lower()
         done.wait(timeout=0.1)
 
     # Check if we got something from the microphone

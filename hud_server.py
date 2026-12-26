@@ -15,7 +15,7 @@ jarvis_state = {
     "stats": {
         "cpu": "0%",
         "ram": "0%",
-        "temp": "32°C"
+        "temp": "N/A"
     },
     "env": {
         "weather": "Fetching...",

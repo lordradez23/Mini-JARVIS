@@ -1,4 +1,5 @@
 import datetime
+import os
 import requests
 
 def get_time():
@@ -24,14 +25,17 @@ def get_countdown(target_date_str):
 def save_note(text):
     """Saves a voice note to a text file."""
     timestamp = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-    with open("notes.txt", "a") as f:
+    with open("notes.txt", "a", encoding="utf-8") as f:
         f.write(f"[{timestamp}] {text}\n")
     return "I've saved that note for you, Anointed."
 
 def get_news():
     """Fetches top news headlines."""
+    api_key = os.getenv("NEWS_API_KEY")
+    if not api_key:
+        return "I need a NEWS_API_KEY in the .env file before I can fetch the news."
     try:
-        url = "https://newsapi.org/v2/top-headlines?country=us&apiKey=e63968600d3e42ea9f8997f8997f89ef"
+        url = f"https://newsapi.org/v2/top-headlines?country=us&apiKey={api_key}"
         response = requests.get(url).json()
         articles = response.get('articles', [])[:3]
         headlines = [a['title'] for a in articles]

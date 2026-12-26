@@ -3,7 +3,7 @@
 
 > *"All systems are online. My neural links are synchronized and I am ready to assist."*
 
-A Python-powered AI assistant inspired by the MCU's JARVIS, featuring a real-time holographic HUD, Google Gemini intelligence, intelligent intent routing, and Text-to-Speech output — all controllable via typed commands in the terminal or directly through the browser.
+A Python-powered AI assistant inspired by the MCU's JARVIS, featuring a real-time holographic HUD, Google Gemini intelligence, intelligent intent routing, and Text-to-Speech output — all controllable by voice or by typing in the browser.
 
 ---
 
@@ -32,9 +32,9 @@ Mini JARVIS is a desktop AI assistant that combines:
 
 - **Google Gemini 2.0 Flash** for natural language understanding and conversational AI
 - **pyttsx3 Text-to-Speech** for spoken responses delivered in a calm, masculine voice
-- **Intelligent Intent Routing** — Gemini classifies each command into one of 16 action categories
+- **Intelligent Intent Routing** — Gemini classifies each command into an action when the built-in keywords don't match
 - **Live HUD Dashboard** — A sci-fi browser interface showing system stats, live status, and a command input bar
-- **Text Input Mode** — Commands accepted via terminal prompt or the HUD browser UI
+- **Voice and Text Input** — Speak, or type in the HUD browser UI
 
 ---
 
@@ -65,6 +65,7 @@ Mini_jarvis/
 │
 ├── main.py               # Entry point — main event loop & intent routing
 ├── brain.py              # Gemini AI integration, intent classifier, personality
+├── conversation.py       # Real-time voice conversation (Gemini Live)
 ├── engine.py             # Text-to-Speech (speak) & text input (listen)
 ├── hud_server.py         # Flask server powering the HUD dashboard
 │
@@ -98,7 +99,7 @@ Mini_jarvis/
 │                        main.py                          │
 │  ┌──────────┐   ┌───────────────┐   ┌───────────────┐  │
 │  │ listen() │──▶│ classify_intent│──▶│ Action Router │  │
-│  │ engine   │   │   brain.py    │   │  (16 intents) │  │
+│  │ engine   │   │   brain.py    │   │  (35 intents) │  │
 │  └──────────┘   └───────────────┘   └───────┬───────┘  │
 │       ▲                                      │          │
 │       │                              ┌───────▼───────┐  │
@@ -127,7 +128,7 @@ Mini_jarvis/
 ## Installation
 
 ### Prerequisites
-- Python 3.9 or higher
+- Python 3.13 or higher
 - Windows OS (some features use Windows-specific APIs — `winsound`, `pyautogui`)
 - A Google Gemini API Key ([Get one free here](https://aistudio.google.com/app/apikey))
 
@@ -156,10 +157,11 @@ pip install -r requirements.txt
 
 ## Configuration
 
-Create a `.env` file in the project root (already present if cloned):
+Create a `.env` file in the project root:
 
 ```env
 GEMINI_API_KEY=your_google_gemini_api_key_here
+NEWS_API_KEY=your_newsapi_org_key_here   # optional, for headlines
 ```
 
 > **Never commit your `.env` file to version control.** Add it to `.gitignore`.
@@ -188,23 +190,16 @@ On startup, Jarvis will:
 1. Start the HUD server at `http://127.0.0.1:5000`
 2. Launch the telemetry thread (CPU/RAM/clock sync)
 3. Speak a situational greeting based on the time of day
-4. Begin listening for your typed commands
+4. Begin listening for your voice, or commands typed in the HUD
 
 ---
 
 ## How to Use
 
-Jarvis runs in **Text Input Mode** — no microphone required.
+Speak to Jarvis, or type in the HUD if you have no microphone.
 
-### Option 1 — Terminal Prompt
-When the script is running in an interactive terminal, a prompt appears:
-```
-──────────────────────────────────────────────────
-  TYPE YOUR COMMAND (or use the HUD browser):
-──────────────────────────────────────────────────
-  > what's the time?
-```
-Type your command and press **Enter**.
+### Option 1 — Voice
+Wait for `LISTENING` in the terminal (or the HUD), then speak.
 
 ### Option 2 — HUD Browser (Recommended)
 Open your browser and navigate to:
@@ -214,6 +209,18 @@ http://127.0.0.1:5000
 A sci-fi HUD dashboard will appear. Use the **command input bar at the bottom** of the screen — type your command and press **Enter** or click **SEND**.
 
 > Jarvis will always **speak the response aloud** via TTS, regardless of which input method you use.
+
+---
+
+## Live Conversation
+
+With a `GEMINI_API_KEY` set, Jarvis starts in live conversation mode: just talk, and he answers as you finish speaking. Commands work mid-conversation, and you can still type in the HUD.
+
+- **Speakers (default):** the microphone is muted while Jarvis talks, so he doesn't hear himself.
+- **Headphones:** add `JARVIS_HEADPHONES=1` to `.env` to interrupt him by voice.
+- Say you're finished to close him.
+
+Microphone audio, and the results of commands you ask for (such as notes or clipboard text), are streamed to Google while this mode runs. Without a key or connection, Jarvis falls back to the basic command mode.
 
 ---
 
@@ -241,7 +248,7 @@ Jarvis understands natural language. You don't need to memorize exact phrases �
 | `Let's play rock paper scissors` | MINI_GAME | Plays an interactive RPS game |
 | `Flip a coin` | MINI_GAME | Randomly speaks heads or tails |
 | `Roll a dice` | MINI_GAME | Randomly speaks a dice result |
-| `Shutdown the PC` | SYSTEM | Initiates Windows shutdown |
+| `Shutdown the PC` | SYSTEM | Asks for a yes, then initiates Windows shutdown |
 | `How are you?` | CONVERSATION | Full AI conversation via Gemini |
 | `Exit` / `Goodbye` / `Shut up` | SHUT_UP | Speaks a farewell and exits |
 
@@ -261,7 +268,7 @@ Integrates with **Google Gemini 2.0 Flash**. Contains:
 ### `engine.py`
 The I/O layer:
 - `speak(text)` — Converts text to speech using pyttsx3 (David/masculine voice, rate 145 WPM)
-- `listen()` — Accepts typed input from terminal or HUD browser via a shared thread-safe queue
+- `listen()` — Accepts speech from the microphone or commands typed in the HUD
 - `push_hud_input(text)` — Called by `hud_server` to inject browser commands into the listen queue
 
 ### `hud_server.py`
@@ -315,7 +322,7 @@ If no `GEMINI_API_KEY` is set, or if the API is unreachable, Jarvis falls back t
 
 - Greetings and identity questions are handled locally
 - Jarvis informs you that cloud access is unavailable with in-character JARVIS wit
-- Time, alarms, screenshots, volume, and hardware stats continue to work (no internet needed)
+- Time, alarms, screenshots, volume, and hardware stats continue to work when typed in the HUD (speech recognition needs internet)
 - Conversational and Wikipedia responses will be unavailable
 
 ---
@@ -345,7 +352,7 @@ If no `GEMINI_API_KEY` is set, or if the API is unreachable, Jarvis falls back t
 ## Dependencies
 
 ```
-google-generativeai    # Gemini AI API client
+google-genai           # Gemini AI API client
 python-dotenv          # .env file loading
 requests               # HTTP requests (HUD state sync)
 psutil                 # CPU, RAM, battery monitoring

@@ -1,16 +1,16 @@
-import google.generativeai as genai
+from google import genai
 import os
 from dotenv import load_dotenv
 
 load_dotenv()
 api_key = os.getenv("GEMINI_API_KEY")
 
-genai.configure(api_key=api_key)
+client = genai.Client(api_key=api_key)
 
 print("Listing available models...")
 try:
-    for m in genai.list_models():
-        if 'generateContent' in m.supported_generation_methods:
+    for m in client.models.list():
+        if 'generateContent' in (m.supported_actions or []):
             print(m.name)
 except Exception as e:
     print("Error listing models:", e)

@@ -1,8 +1,5 @@
 const canvas = document.getElementById('particles');
 const ctx = canvas.getContext('2d');
-const statusText = document.getElementById('status-text');
-const transcriptText = document.getElementById('transcript-text');
-const container = document.body;
 
 canvas.width = window.innerWidth;
 canvas.height = window.innerHeight;
@@ -80,36 +77,17 @@ function animate() {
     requestAnimationFrame(animate);
 }
 
-// State polling
-async function updateState() {
-    try {
-        const response = await fetch('/state');
-        const data = await response.json();
-
-        if (data.status !== status) {
-            status = data.status;
-            container.className = status;
-            statusText.innerText = 'SYSTEM: ' + status.toUpperCase();
-
-            // React particles to status
-            if (status === 'listening') {
-                particlesArray.forEach(p => p.color = 'rgba(255, 60, 0, 0.8)');
-            } else if (status === 'speaking') {
-                particlesArray.forEach(p => p.color = 'rgba(0, 255, 136, 0.8)');
-            } else {
-                particlesArray.forEach(p => p.color = 'rgba(0, 210, 255, 0.8)');
-            }
-        }
-
-        transcriptText.innerText = data.text || '';
-    } catch (err) {
-        console.error('State sync failed', err);
-    }
+// Called by hud.js whenever Jarvis's status changes
+function setParticleStatus(newStatus) {
+    status = newStatus;
+    const color = status === 'listening' ? 'rgba(255, 60, 0, 0.8)' :
+        status === 'speaking' ? 'rgba(0, 255, 136, 0.8)' :
+            'rgba(0, 210, 255, 0.8)';
+    particlesArray.forEach(p => p.color = color);
 }
 
 init();
 animate();
-setInterval(updateState, 500);
 
 window.addEventListener('resize', () => {
     canvas.width = window.innerWidth;

@@ -6,11 +6,21 @@ import os
 import sys
 import datetime
 import random
+import re
 import requests
 import threading
 import time
 import psutil
 from engine import report_state
+
+
+def confirm_power(action):
+    """Asks before a shutdown/restart; anything but a clear yes cancels."""
+    engine.speak(f"Do you want me to {action} this computer? Say yes to confirm.")
+    if engine.is_yes(engine.listen()):
+        return True
+    engine.speak("Cancelled. Nothing has been changed.")
+    return False
 
 
 def main():
@@ -24,15 +34,16 @@ def main():
             try:
                 cpu = f"{psutil.cpu_percent()}%"
                 ram = f"{psutil.virtual_memory().percent}%"
-                # Mock temperature if sensor doesn't exist on windows
-                temp = "38°C"
+                temp = "N/A"  # psutil has no temperature sensor on Windows
+                battery = psutil.sensors_battery()
+                battery = f"{battery.percent}%" if battery else "N/A"
                 
                 now = datetime.datetime.now().strftime("%H:%M:%S")
                 
                 # Fetch recent weather from HUD state or mock if too frequent
                 # For now, just send hardware
                 requests.post("http://127.0.0.1:5000/state", json={
-                    "stats": {"cpu": cpu, "ram": ram, "temp": temp},
+                    "stats": {"cpu": cpu, "ram": ram, "temp": temp, "battery": battery},
                     "env": {"time": now, "weather": "Operational"}
                 }, timeout=1)
             except:
@@ -41,6 +52,15 @@ def main():
 
     threading.Thread(target=telemetry_loop, daemon=True).start()
     
+    # Real-time conversation when Gemini is available; otherwise the command loop below
+    if brain.client:
+        try:
+            import conversation
+            conversation.run()
+            return
+        except Exception as e:
+            print(f"[Live] Real-time voice unavailable, using basic mode: {e!r}")
+
     # 1. Situational Greeting
     hour = datetime.datetime.now().hour
     if 6 <= hour < 12:
@@ -121,13 +141,15 @@ def main():
                 engine.speak(headlines)
 
             elif intent == "SYSTEM":
-                if "shutdown" in query:
-                    engine.speak("Initiating system shutdown. Goodbye Anointed.")
-                    actions.system_state("shutdown")
-                elif "restart" in query:
-                    engine.speak("Restarting all systems.")
-                    actions.system_state("restart")
-                elif "sleep" in query:
+                if re.search(r"shut ?down|(turn|power) off", query):
+                    if confirm_power("shut down"):
+                        engine.speak("Initiating system shutdown. Goodbye Anointed.")
+                        actions.system_state("shutdown")
+                elif re.search(r"restart|reboot", query):
+                    if confirm_power("restart"):
+                        engine.speak("Restarting all systems.")
+                        actions.system_state("restart")
+                elif re.search(r"sleep|hibernate", query):
                     engine.speak("Entering low power mode.")
                     actions.system_state("sleep")
 
@@ -178,7 +200,7 @@ def main():
                 engine.speak(msg)
 
             # 7. Exit/Stop
-            elif intent == "SHUT_UP" or any(word in query for word in ["exit", "quit", "stop", "goodbye", "go to sleep", "shut up", "be quiet"]):
+            elif intent == "SHUT_UP":
                 variations = [
                     "Goodbye Anointed. I'll be here if you need me.",
                     "Shutting down. Have a pleasant evening, sir.",

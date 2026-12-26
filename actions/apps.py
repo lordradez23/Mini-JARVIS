@@ -1,4 +1,6 @@
 import os
+import re
+import subprocess
 import webbrowser
 
 def open_website(url):
@@ -8,8 +10,8 @@ def open_website(url):
 def open_app(app_name):
     """Opens a system application."""
     apps = {
-        "notepad": "notepad.exe",
-        "calculator": "calc.exe",
+        "notepad": "start notepad",
+        "calculator": "start calc",
         "browser": "start msedge",
         "spotify": "start spotify"
     }
@@ -21,5 +23,8 @@ def open_app(app_name):
 
 def close_app(app_name):
     """Closes a system application."""
-    os.system(f"taskkill /F /IM {app_name}.exe")
+    # taskkill treats * as a wildcard, so only plain names may reach it
+    if not re.fullmatch(r"[\w .+-]+", app_name):
+        return "That doesn't look like a valid application name."
+    subprocess.run(["taskkill", "/F", "/IM", f"{app_name}.exe"])
     return f"Attempted to close {app_name}."

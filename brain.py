@@ -44,6 +44,10 @@ else:
     chat = None
     client = None
 
+def _mentions(query, phrases):
+    """Whole-word match, so 'program' does not count as 'ram'."""
+    return any(re.search(rf"\b{re.escape(p.strip())}\b", query) for p in phrases)
+
 def _local_classify(query):
     """
     Fast offline keyword pre-classifier. Handles simple, deterministic intents
@@ -53,39 +57,39 @@ def _local_classify(query):
     q = query.lower().strip()
 
     # ── Time & Date ───────────────────────────────────────────────
-    if any(p in q for p in ["what time", "current time", "what's the time",
+    if _mentions(q, ["what time", "current time", "what's the time",
                              "whats the time", "tell me the time", "the time"]):
         return {"intent": "TIME"}
 
-    if any(p in q for p in ["what day", "what date", "today's date", "todays date",
+    if _mentions(q, ["what day", "what date", "today's date", "todays date",
                              "what is today", "current date", "day is it"]):
         return {"intent": "DATE"}
 
     # ── Hardware ──────────────────────────────────────────────────
-    if any(p in q for p in ["cpu", "ram", "battery", "memory usage",
+    if _mentions(q, ["cpu", "ram", "battery", "memory usage",
                              "hardware", "how's my system", "system stats"]):
         return {"intent": "HARDWARE"}
 
     # ── Screenshot ────────────────────────────────────────────────
-    if any(p in q for p in ["screenshot", "screen shot", "capture screen", "take a picture of screen"]):
+    if _mentions(q, ["screenshot", "screen shot", "capture screen", "take a picture of screen"]):
         return {"intent": "SCREENSHOT"}
 
     # ── Volume ────────────────────────────────────────────────────
-    if any(p in q for p in ["volume up", "volume down", "increase volume",
+    if _mentions(q, ["volume up", "volume down", "increase volume",
                              "decrease volume", "mute", "unmute", "louder", "quieter"]):
         return {"intent": "VOLUME"}
 
     # ── System Power ──────────────────────────────────────────────
-    if any(p in q for p in ["shutdown", "shut down", "restart", "reboot", "sleep mode", "hibernate"]):
+    if _mentions(q, ["shutdown", "shut down", "restart", "reboot", "sleep mode", "hibernate"]):
         return {"intent": "SYSTEM"}
 
     # ── Exit ──────────────────────────────────────────────────────
-    if any(p in q for p in ["exit", "quit", "goodbye", "shut up", "be quiet",
-                             "go to sleep", "stop jarvis", "power off jarvis"]):
+    if _mentions(q, ["exit", "quit", "goodbye", "shut up", "be quiet",
+                             "go to sleep", "stop jarvis", "power off jarvis"]) or q == "stop":
         return {"intent": "SHUT_UP"}
 
     # ── Mini Games ────────────────────────────────────────────────
-    if any(p in q for p in ["flip a coin", "flip coin", "roll a dice",
+    if _mentions(q, ["flip a coin", "flip coin", "roll a dice",
                              "roll dice", "rock paper scissors"]):
         if "coin" in q or "flip" in q:
             return {"intent": "MINI_GAME", "parameter": "coin"}
@@ -95,100 +99,106 @@ def _local_classify(query):
 
     # ── Web — YouTube ─────────────────────────────────────────────
     if "youtube" in q:
-        param = re.sub(r".*(?:open|search|play|find|on)\s+youtube\s*(?:for)?\s*", "", q).strip()
+        wanted = re.search(r"(?:play|search for|search|find)\s+(.+?)\s+on\s+youtube", q)
+        param = wanted.group(1) if wanted else \
+            re.sub(r".*(?:open|search|play|find|on)\s+youtube\s*(?:for)?\s*", "", q).strip()
         return {"intent": "WEB_YOUTUBE", "parameter": param}
 
     # ── Web — Google Search ───────────────────────────────────────
-    if any(p in q for p in ["search google", "google for", "search for", "look up", "look it up"]):
+    if _mentions(q, ["search google", "google for", "search for", "look up", "look it up"]):
         param = re.sub(r".*(search google for|search for|google for|look up)\s+", "", q).strip()
         return {"intent": "WEB_SEARCH", "parameter": param}
 
     # ── Web — Open website ────────────────────────────────────────
-    if any(p in q for p in ["open website", "go to", "navigate to", "open "]) and \
+    if _mentions(q, ["open website", "go to", "navigate to", "open "]) and \
        any(x in q for x in [".com", ".org", ".net", ".io", "http"]):
         param = re.sub(r".*(open|go to|navigate to|visit)\s+", "", q).strip()
         return {"intent": "WEB_OPEN", "parameter": param}
 
     # ── Files — Create ────────────────────────────────────────────
-    if any(p in q for p in ["create a file", "make a file", "create a text file",
+    if _mentions(q, ["create a file", "make a file", "create a text file",
                              "new file", "new text file"]):
         param = re.sub(r".*(create|make|new)\s+(?:a\s+)?(?:text\s+)?file\s*(?:called|named)?\s*", "", q).strip()
         return {"intent": "FILE_CREATE", "parameter": param or "notes"}
 
     # ── Files — Open folder ───────────────────────────────────────
-    if any(p in q for p in ["open folder", "open my folder", "open desktop",
+    if _mentions(q, ["open folder", "open my folder", "open desktop",
                              "open documents", "open downloads", "show files"]):
         param = re.sub(r".*(open|show)\s+(?:my\s+)?(?:folder\s+)?", "", q).strip()
         return {"intent": "FILE_OPEN_FOLDER", "parameter": param}
 
     # ── Files — Read notes ────────────────────────────────────────
-    if any(p in q for p in ["read my notes", "show my notes", "what are my notes",
+    if _mentions(q, ["read my notes", "show my notes", "what are my notes",
                              "read notes", "open notes"]):
         return {"intent": "FILE_READ_NOTES"}
 
     # ── Files — List desktop ──────────────────────────────────────
-    if any(p in q for p in ["what's on my desktop", "list desktop", "show desktop files",
+    if _mentions(q, ["what's on my desktop", "list desktop", "show desktop files",
                              "files on desktop", "whats on my desktop"]):
         return {"intent": "FILE_LIST_DESKTOP"}
 
     # ── Clipboard — Copy ──────────────────────────────────────────
-    if any(p in q for p in ["copy to clipboard", "copy this to clipboard"]):
+    if _mentions(q, ["copy to clipboard", "copy this to clipboard"]):
         param = re.sub(r".*(copy to clipboard|copy this)\s*:?\s*", "", q).strip()
         return {"intent": "CLIPBOARD_COPY", "parameter": param}
 
     # ── Clipboard — Read ──────────────────────────────────────────
-    if any(p in q for p in ["what's in my clipboard", "read clipboard", "paste", "clipboard content",
+    if _mentions(q, ["what's in my clipboard", "read clipboard", "paste", "clipboard content",
                              "whats in my clipboard"]):
         return {"intent": "CLIPBOARD_READ"}
 
     # ── Media — Spotify ───────────────────────────────────────────
-    if any(p in q for p in ["open spotify", "launch spotify", "play spotify", "start spotify"]):
+    if _mentions(q, ["open spotify", "launch spotify", "play spotify", "start spotify"]):
         return {"intent": "MEDIA_SPOTIFY"}
 
     # ── Media — Playback ──────────────────────────────────────────
-    if any(p in q for p in ["play music", "pause music", "pause song", "next track",
+    if _mentions(q, ["play music", "pause music", "pause song", "next track",
                              "skip track", "previous track", "stop music", "resume music",
                              "skip song", "next song", "play song", "stop song"]):
         return {"intent": "MEDIA_CONTROL", "parameter": q}
 
     # ── Productivity — Pomodoro ───────────────────────────────────
-    if any(p in q for p in ["pomodoro", "focus timer", "study timer", "work timer"]):
+    if _mentions(q, ["pomodoro", "focus timer", "study timer", "work timer"]):
         match = re.search(r"(\d+)", q)
         param = match.group(1) if match else "25"
         return {"intent": "PRODUCTIVITY_POMODORO", "parameter": param}
 
+    # ── Alarm ─────────────────────────────────────────────────────
+    if _mentions(q, ["set an alarm", "set alarm", "set a timer", "timer for"]):
+        return {"intent": "ALARM", "parameter": q}
+
     # ── Productivity — To-Do: Add ─────────────────────────────────
-    if any(p in q for p in ["add to my to-do", "add to todo", "to-do list add",
+    if _mentions(q, ["add to my to-do", "add to todo", "to-do list add",
                              "add a task", "add task", "remind me to", "todo add"]):
         param = re.sub(r".*(add to (?:my )?to-?do(?: list)?|add (?:a )?task|remind me to|todo add)\s*:?\s*", "", q).strip()
         return {"intent": "PRODUCTIVITY_TODO_ADD", "parameter": param}
 
     # ── Productivity — To-Do: Read ────────────────────────────────
-    if any(p in q for p in ["read my to-do", "show my to-do", "what's on my to-do",
+    if _mentions(q, ["read my to-do", "show my to-do", "what's on my to-do",
                              "my tasks", "my todo", "read todo", "show tasks"]):
         return {"intent": "PRODUCTIVITY_TODO_READ"}
 
     # ── Productivity — To-Do: Clear ───────────────────────────────
-    if any(p in q for p in ["clear my to-do", "clear todo", "delete all tasks", "clear tasks"]):
+    if _mentions(q, ["clear my to-do", "clear todo", "delete all tasks", "clear tasks"]):
         return {"intent": "PRODUCTIVITY_TODO_CLEAR"}
 
     # ── System — Disk Space ───────────────────────────────────────
-    if any(p in q for p in ["disk space", "storage space", "how much space", "free space",
+    if _mentions(q, ["disk space", "storage space", "how much space", "free space",
                              "hard drive space", "drive space"]):
         return {"intent": "SYSTEM_DISK"}
 
     # ── System — Running Processes ────────────────────────────────
-    if any(p in q for p in ["running processes", "what's running", "active processes",
+    if _mentions(q, ["running processes", "what's running", "active processes",
                              "running apps", "whats running", "list processes"]):
         return {"intent": "SYSTEM_PROCESSES"}
 
     # ── System — Network ─────────────────────────────────────────
-    if any(p in q for p in ["network status", "internet usage", "network stats",
+    if _mentions(q, ["network status", "internet usage", "network stats",
                              "data usage", "network info"]):
         return {"intent": "SYSTEM_NETWORK"}
 
     # ── Email Draft ───────────────────────────────────────────────
-    if any(p in q for p in ["draft an email", "send an email", "compose an email",
+    if _mentions(q, ["draft an email", "send an email", "compose an email",
                              "write an email", "draft email"]):
         param = re.sub(r".*(draft|send|compose|write)\s+(?:an\s+)?email\s*(?:to)?\s*", "", q).strip()
         return {"intent": "MESSAGING_EMAIL", "parameter": param}

@@ -1,0 +1,167 @@
+"""Run with: python -m unittest discover tests   (no mic, API key or packages needed)"""
+import asyncio
+import inspect
+import os
+import sys
+import tempfile
+import time
+import unittest
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, MagicMock, patch
+
+for name in ["pyautogui", "winsound", "wikipedia", "pyperclip", "google", "google.genai",
+             "dotenv", "pyttsx3", "flask", "psutil", "requests", "speech_recognition", "pyaudio"]:
+    sys.modules[name] = MagicMock()
+sr = sys.modules["speech_recognition"]
+for name in ["WaitTimeoutError", "UnknownValueError", "RequestError"]:
+    setattr(sr, name, type(name, (Exception,), {}))
+os.environ.pop("GEMINI_API_KEY", None)
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+import actions
+import brain
+import conversation
+import engine
+import main
+
+
+class PowerConfirmation(unittest.TestCase):
+    def run_commands(self, *heard):
+        with patch.object(main.threading, "Thread"), patch.object(engine, "speak"), \
+             patch.object(engine, "listen", side_effect=[*heard, "goodbye"]), \
+             patch.object(actions, "system_state") as power:
+            main.main()
+        return [c.args[0] for c in power.call_args_list]
+
+    def test_only_yes_goes_ahead(self):
+        self.assertEqual(self.run_commands("how do i restart my router", "no"), [])
+        self.assertEqual(self.run_commands("restart", "none"), [])
+        self.assertEqual(self.run_commands("shutdown", "yesterday"), [])
+        self.assertEqual(self.run_commands("restart", "yes please"), ["restart"])
+        self.assertEqual(self.run_commands("shutdown", "yes"), ["shutdown"])
+        self.assertEqual(self.run_commands("shut down the pc", "yes"), ["shutdown"])
+        self.assertEqual(self.run_commands("reboot", "yes"), ["restart"])
+
+    def test_stop_inside_a_command_does_not_quit(self):
+        with patch.object(actions, "media_control") as media, patch.object(actions, "add_todo") as todo:
+            self.run_commands("stop music", "remind me to stop by the bank")
+        media.assert_called_once()
+        todo.assert_called_once_with("stop by the bank")
+
+
+class Keywords(unittest.TestCase):
+    def test_intents(self):
+        for query, intent, parameter in [
+            ("write a program in python", None, None),
+            ("that is quite nice", None, None),
+            ("how is my commute", None, None),
+            ("how much ram is free", "HARDWARE", None),
+            ("mute", "VOLUME", None),
+            ("stop", "SHUT_UP", None),
+            ("open instagram.com", "WEB_OPEN", "instagram.com"),
+            ("play lofi beats on youtube", "WEB_YOUTUBE", "lofi beats"),
+            ("open youtube", "WEB_YOUTUBE", ""),
+            ("set an alarm for 10 minutes", "ALARM", "set an alarm for 10 minutes"),
+            ("start a focus timer for 20 minutes", "PRODUCTIVITY_POMODORO", "20"),
+            ("add to my to-do list buy milk", "PRODUCTIVITY_TODO_ADD", "buy milk"),
+        ]:
+            with self.subTest(query):
+                found = brain._local_classify(query) or {}
+                self.assertEqual((found.get("intent"), found.get("parameter")), (intent, parameter))
+
+
+class Actions(unittest.TestCase):
+    def test_kg_to_lbs(self):
+        self.assertIn("11.02 lbs", actions.convert_units("convert 5 kg to lbs"))
+
+    def test_create_file_never_overwrites(self):
+        with tempfile.TemporaryDirectory() as home, \
+             patch.object(os.path, "expanduser", return_value=home):
+            os.mkdir(os.path.join(home, "Desktop"))
+            self.assertIn("Created", actions.create_text_file("notes", "keep"))
+            self.assertIn("already exists", actions.create_text_file("notes"))
+            with open(os.path.join(home, "Desktop", "notes.txt")) as f:
+                self.assertEqual(f.read(), "keep")
+
+    def test_close_app_rejects_shell_and_wildcards(self):
+        with patch("subprocess.run") as run, patch("os.system") as shell:
+            for bad in ["x & calc", "*", "a|b", ""]:
+                actions.close_app(bad)
+            run.assert_not_called()
+            actions.close_app("notepad")
+            run.assert_called_once_with(["taskkill", "/F", "/IM", "notepad.exe"])
+            shell.assert_not_called()
+
+    def test_news_key_comes_from_env(self):
+        get = sys.modules["requests"].get
+        get.reset_mock()
+        with patch.dict(os.environ):
+            os.environ.pop("NEWS_API_KEY", None)
+            self.assertIn("NEWS_API_KEY", actions.get_news())
+            get.assert_not_called()
+            os.environ["NEWS_API_KEY"] = "test-key"
+            actions.get_news()
+            self.assertIn("apiKey=test-key", get.call_args.args[0])
+
+
+class BrokenMic(unittest.TestCase):
+    def test_hud_input_still_works(self):
+        sr.Microphone.side_effect = AttributeError("Could not find PyAudio")
+        with patch.object(engine, "report_state"):
+            timer = engine.threading.Timer(0.5, engine.push_hud_input, ["Hello"])
+            start = time.time()
+            timer.start()
+            self.assertEqual(engine.listen(), "hello")
+            self.assertGreaterEqual(time.time() - start, 0.4)
+
+
+def spoken(user="", jarvis="", audio=b"", done=False, interrupted=False):
+    """A server message shaped like the Live API's."""
+    part = SimpleNamespace(inline_data=SimpleNamespace(data=audio))
+    return SimpleNamespace(session_resumption_update=None, tool_call=None, go_away=None,
+                           server_content=SimpleNamespace(
+                               interrupted=interrupted, turn_complete=done,
+                               input_transcription=SimpleNamespace(text=user),
+                               output_transcription=SimpleNamespace(text=jarvis),
+                               model_turn=SimpleNamespace(parts=[part])))
+
+
+class LiveConversation(unittest.IsolatedAsyncioTestCase):
+    async def test_power_needs_a_yes_after_the_request(self):
+        for reply, expected in [("yes please", ["restart"]), ("no", []), ("yesterday", [])]:
+            talk = conversation.Conversation()
+            with patch.object(actions, "system_state") as power:
+                talk.handle(None, spoken(user="yes, restart the computer"))
+                await talk.run_tool("power_control", {"action": "restart"})
+                talk.handle(None, spoken(jarvis="Shall I?", done=True))
+                power.assert_not_called()
+                talk.handle(None, spoken(user=reply, done=True))
+                talk.handle(None, spoken(user="yes", done=True))
+                self.assertEqual([c.args[0] for c in power.call_args_list], expected)
+
+    async def test_interruption_silences_jarvis(self):
+        talk = conversation.Conversation(headphones=True)
+        talk.handle(None, spoken(audio=b"\1" * 9600))
+        self.assertTrue(talk.speaker.active)
+        talk.handle(None, spoken(interrupted=True))
+        self.assertFalse(talk.speaker.active)
+
+    async def test_mic_is_muted_only_on_open_speakers(self):
+        for headphones, sent in [(False, bytes(4)), (True, b"loud")]:
+            talk = conversation.Conversation(headphones)
+            talk.speaker.add(b"\1\1")
+            talk.hear(b"loud")
+            with patch.object(conversation.types, "Blob") as blob:
+                job = asyncio.create_task(talk.send_mic(AsyncMock()))
+                await asyncio.sleep(0.01)
+                job.cancel()
+            self.assertEqual(blob.call_args.kwargs["data"], sent)
+
+    def test_tool_parameters_match_their_functions(self):
+        for name, (_, params, function) in conversation.TOOLS.items():
+            with self.subTest(name):
+                inspect.signature(function).bind(**params)
+
+
+if __name__ == "__main__":
+    unittest.main()

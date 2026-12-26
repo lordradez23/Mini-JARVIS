@@ -56,6 +56,10 @@ def convert_units(query):
             return f"{value} miles is {value * 1.61:.2f} km."
         if from_unit in ["kilometers", "km"] and to_unit in ["miles", "mile"]:
             return f"{value} km is {value / 1.61:.2f} miles."
-            
+        if from_unit in ["kg", "kilograms", "kilogram"] and to_unit in ["lb", "lbs", "pounds"]:
+            return f"{value} kg is {value * 2.20462:.2f} lbs."
+        if from_unit in ["lb", "lbs", "pounds", "pound"] and to_unit in ["kg", "kilograms"]:
+            return f"{value} lbs is {value / 2.20462:.2f} kg."
+
         return f"I don't have the conversion for {from_unit} to {to_unit}."
     return "Please specify the conversion."

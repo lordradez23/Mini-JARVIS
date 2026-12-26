@@ -2,10 +2,11 @@ import importlib
 
 required = [
     'flask',
-    'google.generativeai',
+    'google.genai',
     'dotenv',
     'pyttsx3',
     'speech_recognition',
+    'pyaudio',
     'sounddevice',
     'numpy',
     'scipy',

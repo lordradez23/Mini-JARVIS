@@ -48,8 +48,11 @@ def create_text_file(filename, content=""):
     if not filename.endswith(".txt"):
         filename += ".txt"
     filepath = os.path.join(desktop, filename)
-    with open(filepath, "w", encoding="utf-8") as f:
-        f.write(content)
+    try:
+        with open(filepath, "x", encoding="utf-8") as f:
+            f.write(content)
+    except FileExistsError:
+        return f"'{filename}' already exists on your Desktop, so I left it unchanged."
     return f"Created file '{filename}' on your Desktop."
 
 def open_folder(path=""):
@@ -70,7 +73,7 @@ def open_folder(path=""):
 
 def read_notes():
     """Reads the JARVIS notes file and returns its contents."""
-    notes_file = "jarvis_notes.txt"
+    notes_file = "notes.txt"
     if os.path.exists(notes_file):
         with open(notes_file, "r", encoding="utf-8") as f:
             content = f.read().strip()

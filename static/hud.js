@@ -73,6 +73,7 @@ async function updateHUD() {
             container.classList.remove('listening', 'speaking', 'recognizing');
             if (status !== 'idle') container.classList.add(status);
             lastStatus = status;
+            setParticleStatus(status);
         }
 
         const label = status.charAt(0).toUpperCase() + status.slice(1);
