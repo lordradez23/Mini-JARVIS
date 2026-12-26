@@ -23,6 +23,7 @@ import brain
 import conversation
 import engine
 import main
+import memory_client
 
 
 class PowerConfirmation(unittest.TestCase):
@@ -185,6 +186,28 @@ class LiveConversation(unittest.IsolatedAsyncioTestCase):
             talk.handle(None, spoken(user="Jarvis, hello", audio=b"\1\1"))
             self.assertTrue(talk.speaker.active, order)
         self.assertFalse(engine.wants_quiet("find me a quiet cafe"))
+
+    async def test_exchanges_are_saved_but_overheard_speech_is_not(self):
+        with patch.object(memory_client, "enabled", True), patch.object(memory_client, "save_turn") as save:
+            talk = conversation.Conversation()
+            talk.handle(None, spoken(user="private chat", jarvis="Hm", done=True))
+            talk.handle(None, spoken(user="Jarvis, hello", jarvis="Good day.", done=True))
+            await asyncio.sleep(0.05)
+        save.assert_called_once_with("Jarvis, hello", "Good day.")
+
+    def test_memory_outage_does_not_stop_jarvis(self):
+        with patch.object(memory_client, "_call", side_effect=OSError("offline")):
+            self.assertEqual(memory_client.briefing(), "")
+            memory_client.save_turn("hello", "hi")
+
+    def test_briefing_includes_facts_and_recent_turns(self):
+        data = {"memories": [{"id": 7, "fact": "Prefers tea"}],
+                "turns": [{"at": "2026-12-26T17:00:00.000Z", "said": "second", "reply": "b"},
+                          {"at": "2026-12-26T16:00:00.000Z", "said": "first", "reply": "a"}]}
+        with patch.object(memory_client, "_call", return_value=data):
+            text = memory_client.briefing()
+        self.assertIn("7. Prefers tea", text)
+        self.assertLess(text.index("first"), text.index("second"))
 
     def test_name_is_recognised(self):
         for text in ["Jarvis, hello", "hey jarvis's", "Okay Javis", "Jervis?"]:

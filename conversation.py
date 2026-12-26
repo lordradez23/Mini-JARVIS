@@ -12,6 +12,7 @@ import actions
 import brain
 import engine
 import hud_server
+import memory_client
 
 MODEL = "gemini-live-1"
 MIC_RATE = 16000
@@ -76,6 +77,13 @@ TOOLS = {
     "start_pomodoro": ("Start a focus timer.", {"minutes": {"type": "INTEGER"}}, actions.start_pomodoro),
     "play_mini_game": ("Roll a dice or flip a coin.", {"game_name": _choice("dice", "coin")}, actions.play_mini_game),
 }
+
+if memory_client.enabled:
+    TOOLS |= {
+        "remember": ("Save one lasting fact about the user, as a short sentence.", {"fact": TEXT}, memory_client.remember),
+        "recall": ("Search past conversations by keywords.", {"query": TEXT}, memory_client.recall),
+        "forget": ("Delete one saved fact by its number. Only when the user asks.", {"number": {"type": "INTEGER"}}, memory_client.forget),
+    }
 
 SESSION_TOOLS = {
     "power_control": ("Request shutdown, restart or sleep. The user must then say yes.", {"action": _choice("shutdown", "restart", "sleep")}),
@@ -152,10 +160,10 @@ class Conversation:
         self.ending_at = None
         self.tool_tasks = set()
 
-    def config(self):
+    def config(self, briefing=""):
         return types.LiveConnectConfig(
             response_modalities=["AUDIO"],
-            system_instruction=LIVE_PROMPT,
+            system_instruction=LIVE_PROMPT + briefing,
             tools=[{"function_declarations": _declarations()}],
             speech_config={
                 "voice_config": {"prebuilt_voice_config": {"voice_name": "Charon"}},
@@ -282,6 +290,9 @@ class Conversation:
             print(f"\nAnointed: {said}")
         if reply:
             print(f"Jarvis: {reply}")
+        if memory_client.enabled and (said or reply):
+            # Closing waits for this thread, so the last exchange is saved too
+            asyncio.get_running_loop().run_in_executor(None, memory_client.save_turn, said, reply)
         if self.pending_power and said:
             action, self.pending_power = self.pending_power, None
             if engine.is_yes(said):
@@ -340,7 +351,8 @@ class Conversation:
         while True:
             connected_at = None
             try:
-                async with client.aio.live.connect(model=MODEL, config=self.config()) as session:
+                briefing = await asyncio.to_thread(memory_client.briefing) if memory_client.enabled else ""
+                async with client.aio.live.connect(model=MODEL, config=self.config(briefing)) as session:
                     connected_at = time.monotonic()
                     await self.converse(session)
                     return

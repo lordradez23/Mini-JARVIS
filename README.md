@@ -68,6 +68,7 @@ Mini_jarvis/
 ├── conversation.py       # Real-time voice conversation (Gemini Live)
 ├── engine.py             # Text-to-Speech (speak) & text input (listen)
 ├── hud_server.py         # Flask server powering the HUD dashboard
+├── memory_client.py      # Long-term memory, stored by the site in memory/
 │
 ├── actions/              # Modular action handlers
 │   ├── __init__.py       # Re-exports all actions
@@ -303,6 +304,25 @@ A Flask web server with three routes:
 The HUD runs at `http://127.0.0.1:5000`. It is one ring that stays still while Jarvis listens and bends out of shape with his voice when he answers.
 
 In live conversation mode it also warns you when your microphone is silent, for example when it is muted in Windows.
+
+---
+
+## Long-Term Memory (optional)
+
+The `memory/` folder is a small private website and Postgres database that lets Jarvis remember you between sessions. He saves each exchange he takes part in, not speech he ignores, and he keeps lasting facts when you share them. Say "Jarvis, remember that…", "what did we say about…?" or "forget that". You can read, search and delete everything on the site.
+
+To host your own on Vercel:
+1. Create a Vercel project from this repo with **Root Directory** set to `memory`.
+2. Add a **Neon** Postgres database from the project's Storage tab, which sets `DATABASE_URL`.
+3. Make a random key of at least 32 characters, and set it as `JARVIS_MEMORY_KEY` in the project's environment variables.
+4. Redeploy, then add the same key and your site's address to `.env`:
+
+```
+JARVIS_MEMORY_URL=https://your-project.vercel.app
+JARVIS_MEMORY_KEY=your-key
+```
+
+Anyone with the key can read your conversations. Memory works in live conversation mode; without these settings Jarvis runs as before.
 
 ---
 

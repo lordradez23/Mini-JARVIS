@@ -1,0 +1,9 @@
+{
+  "name": "jarvis-memory",
+  "private": true,
+  "type": "module",
+  "engines": { "node": "24.x" },
+  "scripts": { "test": "node --test" },
+  "dependencies": { "@neondatabase/serverless": "^1.0.2" },
+  "devDependencies": { "@electric-sql/pglite": "^0.3.0" }
+}
