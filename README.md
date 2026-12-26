@@ -215,6 +215,7 @@ With a `GEMINI_API_KEY` set, Jarvis starts in live conversation mode: say "Jarvi
 
 - **Speakers (default):** the microphone is muted while Jarvis talks, so he doesn't hear himself.
 - **Headphones:** add `JARVIS_HEADPHONES=1` to `.env` to interrupt him by voice.
+- Say "be quiet" to silence him until you next say his name.
 - Say you're finished to close him.
 
 All microphone audio, including speech Jarvis ignores, and the results of commands you ask for (such as notes or clipboard text), are streamed to Google while this mode runs. Without a key or connection, Jarvis falls back to the basic command mode.

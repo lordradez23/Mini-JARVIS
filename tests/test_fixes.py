@@ -173,6 +173,19 @@ class LiveConversation(unittest.IsolatedAsyncioTestCase):
             talk.speaker.last_audio = time.monotonic() - silence
             self.assertEqual(talk.attentive, expected)
 
+    async def test_told_to_be_quiet_he_says_nothing(self):
+        for order in ["Jarvis, be quiet.", "Shut the hell up.", "Quiet!"]:
+            talk = conversation.Conversation()
+            talk.attend()
+            talk.speaker.add(b"\1\1")
+            talk.handle(None, spoken(user=order))
+            talk.handle(None, spoken(jarvis="Understood, sir.", audio=b"\1\1", done=True))
+            self.assertFalse(talk.speaker.active, order)
+            self.assertFalse(talk.attentive, order)
+            talk.handle(None, spoken(user="Jarvis, hello", audio=b"\1\1"))
+            self.assertTrue(talk.speaker.active, order)
+        self.assertFalse(engine.wants_quiet("find me a quiet cafe"))
+
     def test_name_is_recognised(self):
         for text in ["Jarvis, hello", "hey jarvis's", "Okay Javis", "Jervis?"]:
             self.assertTrue(engine.says_name(text), text)

@@ -31,6 +31,11 @@ def says_name(text):
     """True when Jarvis is named, including common mishearings."""
     return bool(re.search(r"\bj(ar|er|a)vis?\b", text.lower()))
 
+def wants_quiet(text):
+    """True when Jarvis is told to stop talking."""
+    return bool(re.search(r"\b(be|keep|stay) (quiet|silent)\b|\bshut (the \w+ )?up\b|\bstop talking\b"
+                          r"|^\W*(jarvis\W+)?quiet", text.lower()))
+
 def report_state(status, **details):
     """Sends current Jarvis state to the HUD; text already on screen stays unless replaced."""
     try:
