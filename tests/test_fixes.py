@@ -121,6 +121,7 @@ def spoken(user="", jarvis="", audio=b"", done=False, interrupted=False):
     return SimpleNamespace(session_resumption_update=None, tool_call=None, go_away=None,
                            server_content=SimpleNamespace(
                                interrupted=interrupted, turn_complete=done,
+                               generation_complete=done,
                                input_transcription=SimpleNamespace(text=user),
                                output_transcription=SimpleNamespace(text=jarvis),
                                model_turn=SimpleNamespace(parts=[part])))
@@ -144,6 +145,15 @@ class LiveConversation(unittest.IsolatedAsyncioTestCase):
         talk.handle(None, spoken(audio=b"\1" * 9600))
         self.assertTrue(talk.speaker.active)
         talk.handle(None, spoken(interrupted=True))
+        self.assertFalse(talk.speaker.active)
+
+    async def test_network_gap_does_not_end_the_reply(self):
+        talk = conversation.Conversation()
+        talk.handle(None, spoken(audio=b"\1\1"))
+        talk.speaker.callback(None, 1, None, None)
+        talk.speaker._last_audio = float("-inf")
+        self.assertTrue(talk.speaker.active)
+        talk.handle(None, spoken(done=True))
         self.assertFalse(talk.speaker.active)
 
     async def test_mic_is_muted_only_on_open_speakers(self):

@@ -94,20 +94,23 @@ class Speaker:
         self._buffer = bytearray()
         self._lock = threading.Lock()
         self._last_audio = float("-inf")
+        self.expecting_more = False  # a network gap mid-reply is not the end of it
 
     def add(self, pcm):
         with self._lock:
             self._buffer += pcm
+            self.expecting_more = True
 
     def clear(self):
         with self._lock:
             self._buffer.clear()
+            self.expecting_more = False
 
     @property
     def active(self):
         # The tail covers sound still leaving the device and echoing in the room
         with self._lock:
-            return bool(self._buffer) or time.monotonic() - self._last_audio < 0.4
+            return self.expecting_more or bool(self._buffer) or time.monotonic() - self._last_audio < 0.4
 
     def callback(self, _input, frames, _timing, _status):
         size = frames * 2
@@ -205,6 +208,8 @@ class Conversation:
         for part in (content.model_turn.parts or []) if content.model_turn else []:
             if part.inline_data and part.inline_data.data:
                 self.speaker.add(part.inline_data.data)
+        if content.generation_complete or content.turn_complete:
+            self.speaker.expecting_more = False
         if content.turn_complete:
             self.finish_turn()
 
@@ -247,6 +252,7 @@ class Conversation:
 
     async def converse(self, session):
         """Runs one connection; returns when the user is done, raises when it drops."""
+        self.speaker.expecting_more = False
         while not self.mic.empty():
             self.mic.get_nowait()
         if not self.greeted:
