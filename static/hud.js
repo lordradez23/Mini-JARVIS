@@ -1,87 +1,55 @@
 const $ = id => document.getElementById(id);
-const POLL_MS = 100;
 const LABELS = { idle: 'Standing by', listening: 'Listening', recognizing: 'Thinking', speaking: 'Speaking' };
 
-/* ── Reactor: the outer ring is a recording of the conversation ───────── */
-const TICKS = 200;  // 20 seconds, one tick per poll
-const history = Array.from({ length: TICKS }, () => ({ you: 0, jarvis: 0 }));
-const canvas = $('reactor');
+/* ── Orb: a still circle that bends out of shape with Jarvis's voice ──── */
+const canvas = $('orb');
 const ctx = canvas.getContext('2d');
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
-let glow = 0;
 let status = 'offline';
+let level = 0;   // latest loudness of Jarvis's voice
+let voice = 0;   // the same, smoothed
+let phase = 0;
 
-function draw(now) {
-    const size = canvas.clientWidth * devicePixelRatio;
+function outline(radius, bend, turn) {
+    ctx.beginPath();
+    for (let i = 0; i <= 180; i++) {
+        const a = i / 90 * Math.PI;
+        const wave = Math.sin(2 * a + turn) * 0.4 + Math.sin(3 * a - turn * 1.4) * 0.4 + Math.sin(5 * a + turn * 0.8) * 0.2;
+        const r = radius * (1 + bend * wave);
+        ctx.lineTo(Math.cos(a) * r, Math.sin(a) * r);
+    }
+    ctx.closePath();
+}
+
+function draw() {
+    const size = Math.round(canvas.clientWidth * devicePixelRatio);
     if (canvas.width !== size) canvas.width = canvas.height = size;
     const R = size / 2;
     ctx.setTransform(1, 0, 0, 1, R, R);
     ctx.clearRect(-R, -R, size, size);
 
-    const latest = history[TICKS - 1];
-    const breath = calm.matches ? 0 : Math.sin(now / 1100) * 0.04;
-    const target = status === 'offline' ? 0.05 : 0.42 + breath + latest.jarvis * 0.9;
-    glow += (target - glow) * 0.14;
+    voice += (level - voice) * 0.15;
+    phase += 0.012 + voice * 0.05;
+    const bend = calm.matches ? 0 : voice * 0.5;
+    ctx.globalAlpha = status === 'offline' ? 0.3 : 1;
 
-    // Newest sound is at the top; older sound moves clockwise and fades
-    ctx.lineCap = 'round';
-    ctx.lineWidth = R * 0.011;
-    history.forEach(({ you, jarvis }, i) => {
-        const age = TICKS - 1 - i;
-        ctx.save();
-        ctx.rotate(age / TICKS * Math.PI * 2);
-        ctx.globalAlpha = 1 - age / TICKS * 0.8;
-        ctx.strokeStyle = jarvis > you ? '#e4f7ff' : '#f3b74a';
-        ctx.beginPath();
-        ctx.moveTo(0, -R * (0.79 + you * 0.19));
-        ctx.lineTo(0, -R * (0.785 - jarvis * 0.15));
-        ctx.stroke();
-        ctx.restore();
-    });
+    const glow = ctx.createRadialGradient(0, 0, R * 0.2, 0, 0, R * (0.5 + voice * 0.3));
+    glow.addColorStop(0, `rgba(47, 143, 224, ${0.35 + voice * 0.4})`);
+    glow.addColorStop(1, 'rgba(47, 143, 224, 0)');
+    ctx.fillStyle = glow;
+    ctx.fillRect(-R, -R, size, size);
 
-    // Arc light, brightening with Jarvis's voice
-    const halo = ctx.createRadialGradient(0, 0, R * 0.1, 0, 0, R * (0.5 + glow * 0.3));
-    halo.addColorStop(0, `rgba(228, 247, 255, ${Math.min(glow * 1.1, 0.95)})`);
-    halo.addColorStop(0.45, `rgba(160, 222, 255, ${Math.min(glow * 0.5, 0.6)})`);
-    halo.addColorStop(1, 'rgba(160, 222, 255, 0)');
-    ctx.globalCompositeOperation = 'lighter';  // adds light, where normal blending turns red to grey
-    ctx.fillStyle = halo;
-    ctx.beginPath();
-    ctx.arc(0, 0, R * 0.8, 0, Math.PI * 2);
+    outline(R * 0.34, bend * 1.25, phase + 0.9);
+    ctx.strokeStyle = 'rgba(94, 178, 255, 0.55)';
+    ctx.lineWidth = R * 0.006;
+    ctx.stroke();
+
+    outline(R * 0.28, bend, phase);
+    ctx.fillStyle = '#0d1020';
     ctx.fill();
-    ctx.globalCompositeOperation = 'source-over';
-
-    // Ten coils, like the chest piece
-    for (let i = 0; i < 10; i++) {
-        ctx.save();
-        ctx.rotate((i + 0.5) * Math.PI / 5);
-        ctx.beginPath();
-        ctx.arc(0, 0, R * 0.57, -0.235, 0.235);
-        ctx.arc(0, 0, R * 0.44, 0.2, -0.2, true);
-        ctx.closePath();
-        ctx.fillStyle = '#f3b74a';
-        ctx.globalAlpha = 0.5 + Math.min(glow, 1) * 0.5;
-        ctx.fill();
-        ctx.globalAlpha = 1;
-        ctx.strokeStyle = '#4a070d';
-        ctx.lineWidth = R * 0.01;
-        for (const r of [0.475, 0.505, 0.535]) {
-            ctx.beginPath();
-            ctx.arc(0, 0, R * r, -0.21, 0.21);
-            ctx.stroke();
-        }
-        ctx.restore();
-    }
-
-    ctx.beginPath();
-    ctx.arc(0, 0, R * 0.36, 0, Math.PI * 2);
-    ctx.strokeStyle = '#f3b74a';
+    ctx.strokeStyle = '#eaf4ff';
     ctx.lineWidth = R * 0.018;
     ctx.stroke();
-    ctx.beginPath();
-    ctx.arc(0, 0, R * (0.2 + Math.min(glow, 1.2) * 0.06), 0, Math.PI * 2);
-    ctx.fillStyle = `rgba(255, 255, 255, ${Math.min(0.2 + glow, 1)})`;
-    ctx.fill();
 
     requestAnimationFrame(draw);
 }
@@ -89,28 +57,15 @@ function draw(now) {
 /* ── State ────────────────────────────────────────────────────────────── */
 function show(state) {
     status = state.status;
-    document.body.dataset.status = status;
+    // Quiet speech is lifted so that it still moves the ring. Basic mode sends no levels.
+    level = status !== 'speaking' ? 0 : state.levels ? Math.sqrt(state.levels.jarvis) : 0.5;
+
     // Setting only on change keeps screen readers from repeating themselves
     const set = (id, text) => { if ($(id).textContent !== text) $(id).textContent = text; };
     set('status', LABELS[status] || 'Not connected');
-
-    if (state.stats) {
-        set('said', state.said || '');
-        const reply = state.text || (state.said ? '' : 'Say something to Jarvis.');
-        set('reply', reply);
-        $('reply').className = reply.length > 260 ? 'longer' : reply.length > 90 ? 'long' : '';
-        for (const id of ['cpu', 'ram', 'battery']) set(id, state.stats[id] || '–');
-    }
-
-    const hint = status === 'offline' ? "Jarvis isn't running. Start main.py and this page will reconnect."
-        : state.mic_silent ? 'Your microphone is silent. Check that it isn\'t muted in Windows sound settings.' : '';
-    set('hint', hint);
-    $('hint').hidden = !hint;
-
-    // Speech is quiet on a linear scale, so lift the low end
-    const { you = 0, jarvis = 0 } = state.levels || {};
-    history.shift();
-    history.push({ you: Math.sqrt(you), jarvis: Math.sqrt(jarvis) });
+    if (status === 'listening') set('reply', state.text || '');
+    set('hint', status === 'offline' ? "Jarvis isn't running. Start main.py and this page will reconnect."
+        : state.mic_silent ? "Your microphone is silent. Check that it isn't muted in Windows sound settings." : '');
 }
 
 async function poll() {
@@ -119,18 +74,18 @@ async function poll() {
     } catch {
         show({ status: 'offline' });
     }
-    setTimeout(poll, POLL_MS);
+    setTimeout(poll, 80);
 }
 
-function tick() {
-    const now = new Date();
-    $('date').textContent = now.toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' });
-    $('time').textContent = now.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
-}
+/* ── Typing: any key opens the box, Escape or sending closes it ───────── */
+const input = $('command-input');
+document.addEventListener('keydown', event => {
+    if (event.key === 'Escape') input.blur();
+    else if (event.key.length === 1 && !event.ctrlKey && !event.metaKey && !event.altKey) input.focus();
+});
 
 $('command').addEventListener('submit', async event => {
     event.preventDefault();
-    const input = $('command-input');
     const command = input.value.trim();
     if (!command) return;
     try {
@@ -140,12 +95,11 @@ $('command').addEventListener('submit', async event => {
             body: JSON.stringify({ command })
         });
         input.value = '';
+        input.blur();
     } catch {
         // The text stays in the box, and the poll shows that Jarvis is offline
     }
 });
 
-tick();
-setInterval(tick, 1000);
 poll();
-requestAnimationFrame(draw);
+draw();

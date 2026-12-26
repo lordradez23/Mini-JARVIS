@@ -12,11 +12,7 @@ log.setLevel(logging.ERROR)
 jarvis_state = {
     "status": "idle",  # idle, listening, recognizing, speaking
     "text": "",
-    "said": "",
-    "stats": {
-        "cpu": "0%",
-        "ram": "0%"
-    }
+    "said": ""
 }
 
 @app.route('/')

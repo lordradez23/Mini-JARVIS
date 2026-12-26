@@ -4,13 +4,8 @@ import brain
 import hud_server
 import os
 import sys
-import datetime
 import random
 import re
-import requests
-import threading
-import time
-import psutil
 from engine import report_state
 
 
@@ -28,24 +23,6 @@ def main():
     # Launch the Visual HUD server in the background
     hud_server.start_hud()
 
-    # Launch telemetry thread to sync real stats with HUD
-    def telemetry_loop():
-        while True:
-            try:
-                cpu = f"{psutil.cpu_percent()}%"
-                ram = f"{psutil.virtual_memory().percent}%"
-                battery = psutil.sensors_battery()
-                battery = f"{battery.percent}%" if battery else "N/A"
-                
-                requests.post("http://127.0.0.1:5000/state", json={
-                    "stats": {"cpu": cpu, "ram": ram, "battery": battery}
-                }, timeout=1)
-            except:
-                pass
-            time.sleep(2)
-
-    threading.Thread(target=telemetry_loop, daemon=True).start()
-    
     # Real-time conversation when Gemini is available; otherwise the command loop below
     if brain.client:
         try:
@@ -54,18 +31,6 @@ def main():
             return
         except Exception as e:
             print(f"[Live] Real-time voice unavailable, using basic mode: {e!r}")
-
-    # 1. Situational Greeting
-    hour = datetime.datetime.now().hour
-    if 6 <= hour < 12:
-        greeting = "Good morning Anointed."
-    elif 12 <= hour < 18:
-        greeting = "Good afternoon Anointed."
-    else:
-        greeting = "Good evening Anointed."
-    
-    engine.speak(f"Initializing Jarvis... {greeting}")
-    engine.speak("All systems are online. My neural links are synchronized and I am ready to assist.")
 
     while True:
         query = engine.listen()

@@ -27,7 +27,7 @@ import main
 
 class PowerConfirmation(unittest.TestCase):
     def run_commands(self, *heard):
-        with patch.object(main.threading, "Thread"), patch.object(engine, "speak"), \
+        with patch.object(main.hud_server, "start_hud"), patch.object(engine, "speak"), \
              patch.object(engine, "listen", side_effect=[*heard, "goodbye"]), \
              patch.object(actions, "system_state") as power:
             main.main()
@@ -134,7 +134,7 @@ class LiveConversation(unittest.IsolatedAsyncioTestCase):
         for reply, expected in [("yes please", ["restart"]), ("no", []), ("yesterday", [])]:
             talk = conversation.Conversation()
             with patch.object(actions, "system_state") as power:
-                talk.handle(None, spoken(user="yes, restart the computer"))
+                talk.handle(None, spoken(user="Jarvis, restart the computer"))
                 await talk.run_tool("power_control", {"action": "restart"})
                 talk.handle(None, spoken(jarvis="Shall I?", done=True))
                 power.assert_not_called()
@@ -142,8 +142,46 @@ class LiveConversation(unittest.IsolatedAsyncioTestCase):
                 talk.handle(None, spoken(user="yes", done=True))
                 self.assertEqual([c.args[0] for c in power.call_args_list], expected)
 
+    async def test_only_responds_when_spoken_to(self):
+        talk = conversation.Conversation()
+        call = SimpleNamespace(id="1", name="clear_todos", args={})
+        with patch.dict(conversation.TOOLS, {"clear_todos": ("", {}, MagicMock(return_value="ok"))}) as tools:
+            # Speech meant for someone else: no sound, no action, and an overheard yes confirms nothing
+            talk.pending_power = "shutdown"
+            talk.handle(None, spoken(user="yes, put the rice on", audio=b"\1\1"))
+            await talk.answer_tool(AsyncMock(), call)
+            tools["clear_todos"][2].assert_not_called()
+            with patch.object(actions, "system_state") as power:
+                talk.handle(None, spoken(done=True))
+                power.assert_not_called()
+            self.assertFalse(talk.speaker.active)
+            self.assertFalse(talk.held)
+
+            # A reply that beats its transcript is held, then played once the name arrives
+            talk.handle(None, spoken(audio=b"\1\1"))
+            self.assertFalse(talk.speaker.active)
+            talk.handle(None, spoken(user="Jarvis, clear my list"))
+            self.assertTrue(talk.speaker.active)
+            await talk.answer_tool(AsyncMock(), call)
+            tools["clear_todos"][2].assert_called_once()
+
+        # Follow-ups need no name until the pause is over
+        talk.handle(None, spoken(done=True))
+        talk.speaker.clear()
+        talk.attentive_until = float("-inf")
+        for silence, expected in [(5, True), (11, False)]:
+            talk.speaker.last_audio = time.monotonic() - silence
+            self.assertEqual(talk.attentive, expected)
+
+    def test_name_is_recognised(self):
+        for text in ["Jarvis, hello", "hey jarvis's", "Okay Javis", "Jervis?"]:
+            self.assertTrue(engine.says_name(text), text)
+        for text in ["Travis is here", "put the rice on", "java is fun"]:
+            self.assertFalse(engine.says_name(text), text)
+
     async def test_interruption_silences_jarvis(self):
         talk = conversation.Conversation(headphones=True)
+        talk.attend()
         talk.handle(None, spoken(audio=b"\1" * 9600))
         self.assertTrue(talk.speaker.active)
         talk.handle(None, spoken(interrupted=True))
@@ -151,9 +189,10 @@ class LiveConversation(unittest.IsolatedAsyncioTestCase):
 
     async def test_network_gap_does_not_end_the_reply(self):
         talk = conversation.Conversation()
+        talk.attend()
         talk.handle(None, spoken(audio=b"\1\1"))
         talk.speaker.callback(None, 1, None, None)
-        talk.speaker._last_audio = float("-inf")
+        talk.speaker.last_audio = float("-inf")
         self.assertTrue(talk.speaker.active)
         talk.handle(None, spoken(done=True))
         self.assertFalse(talk.speaker.active)

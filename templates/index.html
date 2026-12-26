@@ -4,46 +4,24 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Jarvis</title>
-    <meta name="description" content="Talk with Jarvis, a voice assistant for your PC.">
-    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='16' fill='%237d0f18'/%3E%3Ccircle cx='16' cy='16' r='11' fill='none' stroke='%23f3b74a' stroke-width='3'/%3E%3Ccircle cx='16' cy='16' r='6' fill='%23fff'/%3E%3C/svg%3E">
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Saira:wdth,wght@75..125,300..700&display=swap">
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='16' fill='%230d1020'/%3E%3Ccircle cx='16' cy='16' r='10' fill='none' stroke='%23eaf4ff' stroke-width='3'/%3E%3C/svg%3E">
     <link rel="stylesheet" href="/static/style.css">
 </head>
-<body data-status="idle">
+<body>
+    <main>
+        <canvas id="orb" aria-hidden="true"></canvas>
+        <h1>JARVIS</h1>
+    </main>
 
-<header>
-    <h1>Jarvis</h1>
-    <p><span id="date"></span> <time id="time"></time></p>
-</header>
+    <p id="status" class="visually-hidden" role="status"></p>
+    <p id="reply" class="visually-hidden" aria-live="polite"></p>
+    <p id="hint" role="alert"></p>
 
-<main>
-    <section class="core" aria-label="Voice activity">
-        <canvas id="reactor" role="img" aria-label="A ring showing the last few seconds of conversation"></canvas>
-        <p id="status" role="status">Standing by</p>
-    </section>
-
-    <section class="talk" aria-label="Conversation">
-        <p id="said"></p>
-        <p id="reply" aria-live="polite"></p>
-        <p id="hint" role="alert" hidden></p>
-    </section>
-</main>
-
-<footer>
+    <!-- Hidden until you start typing -->
     <form id="command">
-        <label for="command-input" class="visually-hidden">Message to Jarvis</label>
-        <input id="command-input" type="text" placeholder="Type instead of talking" autocomplete="off">
-        <button type="submit">Send</button>
+        <input id="command-input" type="text" aria-label="Message to Jarvis" autocomplete="off">
     </form>
-    <dl>
-        <div><dt>CPU</dt><dd id="cpu">–</dd></div>
-        <div><dt>Memory</dt><dd id="ram">–</dd></div>
-        <div><dt>Battery</dt><dd id="battery">–</dd></div>
-    </dl>
-</footer>
 
-<script src="/static/hud.js"></script>
+    <script src="/static/hud.js"></script>
 </body>
 </html>

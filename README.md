@@ -33,7 +33,7 @@ Mini JARVIS is a desktop AI assistant that combines:
 - **Google Gemini 2.0 Flash** for natural language understanding and conversational AI
 - **pyttsx3 Text-to-Speech** for spoken responses delivered in a calm, masculine voice
 - **Intelligent Intent Routing** — Gemini classifies each command into an action when the built-in keywords don't match
-- **Live HUD Dashboard** — An arc reactor in your browser that moves with both voices, showing the conversation and system stats
+- **Live HUD Dashboard** — A ring in your browser that changes shape as Jarvis speaks
 - **Voice and Text Input** — Speak, or type in the HUD browser UI
 
 ---
@@ -54,7 +54,7 @@ Mini JARVIS is a desktop AI assistant that combines:
 | **Weather** | Real-time weather by city/location |
 | **Mini Games** | Rock-Paper-Scissors, coin flip, dice roll |
 | **Conversation** | Full conversational AI with JARVIS personality |
-| **Live HUD** | Conversation, voice levels, CPU, memory, battery, clock |
+| **Live HUD** | A ring that moves with Jarvis's voice |
 
 ---
 
@@ -82,7 +82,7 @@ Mini_jarvis/
 │
 ├── static/
 │   ├── style.css         # HUD styling
-│   └── hud.js            # HUD state polling & arc reactor
+│   └── hud.js            # HUD state polling & ring animation
 │
 ├── .env                  # API keys (never commit this)
 ├── requirements.txt      # Python dependencies
@@ -187,9 +187,7 @@ python main.py
 
 On startup, Jarvis will:
 1. Start the HUD server at `http://127.0.0.1:5000`
-2. Launch the telemetry thread (CPU/RAM/clock sync)
-3. Speak a situational greeting based on the time of day
-4. Begin listening for your voice, or commands typed in the HUD
+2. Wait quietly until you say his name, or type in the HUD
 
 ---
 
@@ -198,14 +196,14 @@ On startup, Jarvis will:
 Speak to Jarvis, or type in the HUD if you have no microphone.
 
 ### Option 1 — Voice
-Wait for `LISTENING` in the terminal (or the HUD), then speak.
+Say his name with your request: "Jarvis, what time is it?" He ignores speech that isn't meant for him. For 10 seconds after he speaks you can carry on without his name.
 
 ### Option 2 — HUD Browser (Recommended)
 Open your browser and navigate to:
 ```
 http://127.0.0.1:5000
 ```
-To type instead of talking, use the box at the bottom, then press **Enter** or click **Send**.
+To type instead of talking, just start typing on the page, then press **Enter**. **Escape** closes the box.
 
 > Jarvis will always **speak the response aloud** via TTS, regardless of which input method you use.
 
@@ -213,13 +211,13 @@ To type instead of talking, use the box at the bottom, then press **Enter** or c
 
 ## Live Conversation
 
-With a `GEMINI_API_KEY` set, Jarvis starts in live conversation mode: just talk, and he answers as you finish speaking. Commands work mid-conversation, and you can still type in the HUD.
+With a `GEMINI_API_KEY` set, Jarvis starts in live conversation mode: say "Jarvis" and talk naturally, and he answers as you finish speaking. Commands work mid-conversation, and you can still type in the HUD.
 
 - **Speakers (default):** the microphone is muted while Jarvis talks, so he doesn't hear himself.
 - **Headphones:** add `JARVIS_HEADPHONES=1` to `.env` to interrupt him by voice.
 - Say you're finished to close him.
 
-Microphone audio, and the results of commands you ask for (such as notes or clipboard text), are streamed to Google while this mode runs. Without a key or connection, Jarvis falls back to the basic command mode.
+All microphone audio, including speech Jarvis ignores, and the results of commands you ask for (such as notes or clipboard text), are streamed to Google while this mode runs. Without a key or connection, Jarvis falls back to the basic command mode.
 
 ---
 
@@ -256,7 +254,7 @@ Jarvis understands natural language. You don't need to memorize exact phrases �
 ## Modules
 
 ### `main.py`
-The entry point and orchestration layer. Starts the HUD server, launches telemetry, delivers the startup greeting, and runs the main command loop with intent-based routing.
+The entry point and orchestration layer. Starts the HUD server and runs the main command loop with intent-based routing.
 
 ### `brain.py`
 Integrates with **Google Gemini 2.0 Flash**. Contains:
@@ -273,7 +271,7 @@ The I/O layer:
 ### `hud_server.py`
 A Flask web server with three routes:
 - `GET /` — Serves the HUD dashboard HTML
-- `GET/POST /state` — Reads or updates the global Jarvis state (status, conversation, voice levels, CPU, memory, battery)
+- `GET/POST /state` — Reads or updates the global Jarvis state (status, conversation, voice levels)
 - `POST /input` — Receives commands from the browser UI and queues them for `listen()`
 
 ### `actions/system.py`
@@ -301,16 +299,9 @@ A Flask web server with three routes:
 
 ## HUD Dashboard
 
-The visual HUD runs at `http://127.0.0.1:5000` and displays:
+The HUD runs at `http://127.0.0.1:5000`. It is one ring that stays still while Jarvis listens and bends out of shape with his voice when he answers.
 
-| Part | What it shows |
-|---|---|
-| **Arc reactor** | Glows with Jarvis's voice. The ring around it is the last 20 seconds of live conversation: gold is you, white is Jarvis |
-| **Conversation** | What you said, in gold, and Jarvis's reply |
-| **Message box** | Type here instead of talking |
-| **Bottom right** | CPU, memory and battery |
-
-It also warns you when your microphone is silent, for example when it is muted in Windows. The voice ring and this warning need live conversation mode. The page checks `/state` ten times a second.
+In live conversation mode it also warns you when your microphone is silent, for example when it is muted in Windows.
 
 ---
 
