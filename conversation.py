@@ -389,8 +389,12 @@ class Conversation:
         load_briefing = memory_client.briefing if memory_client.enabled else str
         # Loaded ahead of time so that it does not delay the first reply
         briefing = asyncio.create_task(asyncio.to_thread(load_briefing))
+        starting = True
         while True:
-            await self.wait_until_wanted()
+            # The first connection is made at once, so that the first reply does not wait for it
+            if not starting:
+                await self.wait_until_wanted()
+            starting = False
             connected_at = None
             try:
                 async with client.aio.live.connect(model=MODEL, config=self.config(await briefing)) as session:

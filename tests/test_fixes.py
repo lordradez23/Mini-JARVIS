@@ -209,7 +209,7 @@ class LiveConversation(unittest.IsolatedAsyncioTestCase):
         self.assertIn("7. Prefers tea", text)
         self.assertLess(text.index("first"), text.index("second"))
 
-    async def test_connects_only_when_someone_speaks(self):
+    async def test_connects_at_start_then_only_when_someone_speaks(self):
         quiet, loud = b"\x10\0" * 640, b"\0\x20" * 640
         connections, sent, expired = [], [], asyncio.Event()
 
@@ -236,6 +236,12 @@ class LiveConversation(unittest.IsolatedAsyncioTestCase):
             talk = conversation.Conversation()
             job = asyncio.create_task(talk.run(client))
             try:
+                await asyncio.sleep(0.15)
+                self.assertEqual(connections, ["open"])  # ready before anyone speaks
+                expired.set()
+                await asyncio.sleep(1.3)
+                self.assertEqual(connections, ["open", "closed"])
+                connections.clear()
                 for _ in range(100):
                     talk.hear(quiet)
                 talk.hear(loud)  # a click
@@ -250,7 +256,7 @@ class LiveConversation(unittest.IsolatedAsyncioTestCase):
                 await asyncio.sleep(0.4)
                 self.assertEqual(connections, ["open"])  # quiet alone does not end it
                 expired.set()
-                await asyncio.sleep(1.3)
+                await asyncio.sleep(2.3)
                 self.assertEqual(connections, ["open", "closed"])  # nor does an empty room reopen it
                 conversation.engine.push_hud_input("hello")
                 await asyncio.sleep(0.15)
@@ -260,6 +266,17 @@ class LiveConversation(unittest.IsolatedAsyncioTestCase):
             finally:
                 job.cancel()
                 await asyncio.gather(job, return_exceptions=True)
+
+    async def test_failed_start_waits_for_speech(self):
+        client = MagicMock()
+        client.aio.live.connect.side_effect = ConnectionError("offline")
+        with patch.object(memory_client, "enabled", False):
+            job = asyncio.create_task(conversation.Conversation().run(client))
+            await asyncio.sleep(1.5)
+            self.assertFalse(job.done())
+            self.assertEqual(client.aio.live.connect.call_count, 1)
+            job.cancel()
+            await asyncio.gather(job, return_exceptions=True)
 
     async def test_steady_noise_is_not_speech(self):
         talk = conversation.Conversation()

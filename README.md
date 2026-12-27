@@ -29,7 +29,7 @@ A voice assistant for Windows, inspired by Iron Man's JARVIS. Say his name and t
 - **Controls your PC.** Apps, volume, music, screenshots, files, notes, timers and more, in the middle of a conversation.
 - **Remembers you.** An optional private database keeps your conversations and the facts you share, and he uses them the next time you talk.
 - **One simple screen.** A single ring in your browser that changes shape with his voice.
-- **Goes easy on the free quota.** He connects to Google only when someone speaks, not while the room is empty.
+- **Goes easy on the free quota.** He connects to Google once when he starts, so his first reply is quick. When a session ends, he reconnects only if someone speaks.
 - **Has a personality.** Dry, British, brief and loyal.
 
 ---
@@ -141,7 +141,7 @@ Memory works in live conversation, not in basic mode.
 
 ## Privacy and safety
 
-- **What Google hears.** Jarvis sends nothing until someone speaks. Then he connects and stays connected until Google ends the session. While connected, everything the microphone picks up goes to Google, including speech he ignores and the second before he connected. So do the results of commands, such as your notes or clipboard text.
+- **What Google hears.** Jarvis connects as soon as he starts and stays connected until Google ends the session. After that he sends nothing until someone speaks, then reconnects. While connected, everything the microphone picks up goes to Google, including speech he ignores and the second before he connected. So do the results of commands, such as your notes or clipboard text.
 - **To stop him listening,** mute your microphone or close him. "Be quiet" only stops him replying.
 - **Power needs a yes.** In live conversation, shutting down, restarting or sleeping needs a clear "yes" from you.
 - **No surprise windows.** He is told not to open websites, apps or folders unless you ask.
@@ -177,7 +177,7 @@ All settings go in `.env`. Only the first is needed for live conversation.
 ```
 
 1. `conversation.py` listens to the microphone. It learns the room's background noise, so a fan or a single click doesn't count as speech.
-2. When someone speaks, it connects to Gemini Live and sends the last second too, so the first word isn't lost.
+2. It connects to Gemini Live straight away. If it has to reconnect later, it sends the last second too, so the first word isn't lost.
 3. Gemini answers with speech, and can call the functions in `actions/`.
 4. Jarvis plays a reply only if you said his name or were already talking with him.
 5. When Google ends the session, he waits for speech again before reconnecting. If the break is short, the conversation carries on where it stopped.
