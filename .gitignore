@@ -11,7 +11,9 @@ __pycache__/
 *.py[cod]
 *.pyo
 
-# Screenshots saved by Jarvis
+# Files saved by Jarvis
+notes.txt
+jarvis_todo.txt
 screenshot_*.png
 
 # VS Code settings
