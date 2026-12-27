@@ -63,7 +63,7 @@ def speak(text):
 
         voices = engine.getProperty('voices')
         for voice in voices:
-            if "zira" in voice.name.lower():
+            if "david" in voice.name.lower() or "zira" not in voice.name.lower():
                 engine.setProperty('voice', voice.id)
                 break
 

@@ -178,7 +178,7 @@ class Conversation:
             system_instruction=LIVE_PROMPT + briefing,
             tools=[{"function_declarations": _declarations()}],
             speech_config={
-                "voice_config": {"prebuilt_voice_config": {"voice_name": "Sulafat"}},
+                "voice_config": {"prebuilt_voice_config": {"voice_name": "Charon"}},
                 "language_code": "en-GB",
             },
             proactivity={"proactive_audio": True},  # lets the model stay silent, but not reliably
