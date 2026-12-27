@@ -23,6 +23,9 @@ def pop_hud_input():
     with _hud_input_lock:
         return _hud_input_queue.pop(0) if _hud_input_queue else None
 
+def hud_input_waiting():
+    return bool(_hud_input_queue)
+
 def is_yes(text):
     """True only when the reply starts with a clear yes."""
     return bool(re.match(r"(yes|confirm)\b", text.strip().lower()))

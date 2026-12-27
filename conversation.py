@@ -1,6 +1,7 @@
 """Real-time voice conversation: one streaming Gemini Live session hears, thinks and speaks."""
 import array
 import asyncio
+import collections
 import os
 import threading
 import time
@@ -18,6 +19,9 @@ MODEL = "gemini-live-1"
 MIC_RATE = 16000
 SPEAKER_RATE = 24000
 MIC_FRAMES = 640  # 40 ms
+# Gemini's free tier allows about 20 requests a day, so an ended session is only replaced
+# if someone has spoken within this many seconds
+IDLE_AFTER = 20
 
 LIVE_PROMPT = brain.JARVIS_SYSTEM_PROMPT + """
 You always hear the room, including other people, phone calls, television and the user thinking
@@ -148,10 +152,13 @@ class Conversation:
     def __init__(self, headphones=False):
         self.headphones = headphones
         self.speaker = Speaker()
-        self.mic = asyncio.Queue(maxsize=50)
+        self.mic = asyncio.Queue(maxsize=250)  # 10 s, enough to cover a slow connection
         self.mic_level = 0
         self.mic_heard_at = time.monotonic()
         self.resume_handle = None
+        self.noise = 1.0  # background level of the room
+        self.loud = collections.deque(maxlen=12)  # which of the last 0.5 s of frames were loud
+        self.speech_at = float("-inf")
         self.attentive_until = float("-inf")
         self.held = bytearray()  # a reply waiting to learn whether Jarvis was spoken to
         self.user_text = ""
@@ -178,9 +185,17 @@ class Conversation:
 
     def hear(self, pcm):
         """Queues mic audio, dropping it if the connection cannot keep up."""
+        if not self.wanted:
+            while self.mic.qsize() >= 25:  # keeps the last second, so the first word is not lost
+                self.mic.get_nowait()
         self.mic_level = loudness(pcm)
         if self.mic_level > 0.0002:  # a muted mic sends pure silence, a quiet room does not
             self.mic_heard_at = time.monotonic()
+        # Follows the quietest moments, so a fan does not count as speech; a click is too short to
+        self.noise = min(self.mic_level, self.noise * 1.005 + 1e-6)
+        self.loud.append(self.mic_level > max(0.01, 3 * self.noise))
+        if sum(self.loud) >= 5:
+            self.speech_at = time.monotonic()
         if not self.mic.full():
             self.mic.put_nowait(pcm)
 
@@ -189,6 +204,12 @@ class Conversation:
         """Whether the user is talking with Jarvis, rather than just near him."""
         return self.speaker.active or time.monotonic() < max(
             self.attentive_until, self.speaker.last_audio + engine.FOLLOW_UP)
+
+    @property
+    def wanted(self):
+        """Whether there is a reason to open a connection."""
+        return (time.monotonic() - self.speech_at < IDLE_AFTER or self.attentive
+                or bool(self.tool_tasks) or self.ending_at is not None or engine.hud_input_waiting())
 
     def attend(self):
         self.attentive_until = time.monotonic() + engine.FOLLOW_UP
@@ -202,6 +223,25 @@ class Conversation:
             await session.send_realtime_input(
                 audio=types.Blob(data=pcm, mime_type=f"audio/pcm;rate={MIC_RATE}"))
 
+    def show_status(self):
+        speaking = self.speaker.active
+        hud_server.jarvis_state.update(
+            status="speaking" if speaking else "listening",
+            levels={"you": 0 if speaking and not self.headphones else self.mic_level,
+                    "jarvis": self.speaker.level},
+            mic_silent=time.monotonic() - self.mic_heard_at > 5)
+
+    async def wait_until_wanted(self):
+        """Stays off the network until someone speaks or types."""
+        started = time.monotonic()
+        while not self.wanted:
+            self.pending_power = None  # an old request must not be confirmed much later
+            self.user_text = self.jarvis_text = ""
+            self.show_status()
+            await asyncio.sleep(0.05)
+        if time.monotonic() - started > 3600:
+            self.resume_handle = None  # Gemini forgets it after two hours
+
     async def watch_hud(self, session):
         """Forwards typed commands, keeps the HUD status current, and ends the session."""
         while True:
@@ -213,12 +253,7 @@ class Conversation:
                 self.user_text += typed
                 hud_server.jarvis_state.update(said=typed, text="")
                 await session.send_realtime_input(text=typed)
-            speaking = self.speaker.active
-            hud_server.jarvis_state.update(
-                status="speaking" if speaking else "listening",
-                levels={"you": 0 if speaking and not self.headphones else self.mic_level,
-                        "jarvis": self.speaker.level},
-                mic_silent=time.monotonic() - self.mic_heard_at > 5)
+            self.show_status()
             # The pause leaves time for the farewell to start
             if self.ending_at and time.monotonic() - self.ending_at > 3 and not self.speaker.active:
                 return
@@ -332,10 +367,8 @@ class Conversation:
         return await asyncio.to_thread(TOOLS[name][2], **args)
 
     async def converse(self, session):
-        """Runs one connection; returns when the user is done, raises when it drops."""
+        """Runs one connection; returns when the user is done, raises when it ends."""
         self.speaker.expecting_more = False
-        while not self.mic.empty():
-            self.mic.get_nowait()
         tasks = [asyncio.create_task(job(session)) for job in (self.send_mic, self.watch_hud, self.receive)]
         try:
             finished, _ = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
@@ -348,11 +381,14 @@ class Conversation:
 
     async def run(self, client):
         failures = 0
+        load_briefing = memory_client.briefing if memory_client.enabled else str
+        # Loaded ahead of time so that it does not delay the first reply
+        briefing = asyncio.create_task(asyncio.to_thread(load_briefing))
         while True:
+            await self.wait_until_wanted()
             connected_at = None
             try:
-                briefing = await asyncio.to_thread(memory_client.briefing) if memory_client.enabled else ""
-                async with client.aio.live.connect(model=MODEL, config=self.config(briefing)) as session:
+                async with client.aio.live.connect(model=MODEL, config=self.config(await briefing)) as session:
                     connected_at = time.monotonic()
                     await self.converse(session)
                     return
@@ -360,7 +396,9 @@ class Conversation:
                 # A connection that lasted was healthy, so only quick failures count
                 healthy = connected_at and time.monotonic() - connected_at > 30
                 failures = 0 if healthy else failures + 1
-                print(f"[Live] Connection lost ({e!r}). Reconnecting...")
+                print(f"[Live] Connection ended ({e!r}). Reconnecting when someone speaks.")
+                if healthy:
+                    briefing = asyncio.create_task(asyncio.to_thread(load_briefing))
                 if failures >= 3:
                     raise
                 if failures == 2:

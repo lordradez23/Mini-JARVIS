@@ -209,6 +209,64 @@ class LiveConversation(unittest.IsolatedAsyncioTestCase):
         self.assertIn("7. Prefers tea", text)
         self.assertLess(text.index("first"), text.index("second"))
 
+    async def test_connects_only_when_someone_speaks(self):
+        quiet, loud = b"\x10\0" * 640, b"\0\x20" * 640
+        connections, sent, expired = [], [], asyncio.Event()
+
+        class Session:
+            async def __aenter__(self):
+                connections.append("open")
+                return self
+
+            async def __aexit__(self, *_):
+                connections.append("closed")
+
+            async def send_realtime_input(self, audio=None, text=None):
+                sent.append(audio.data if audio else text)
+
+            async def receive(self):
+                await expired.wait()
+                expired.clear()
+                yield MagicMock(session_resumption_update=None, tool_call=None, server_content=None, go_away=True)
+
+        client = MagicMock()
+        client.aio.live.connect.side_effect = lambda **_: Session()
+        with patch.object(memory_client, "enabled", False), patch.object(conversation, "IDLE_AFTER", 0.3), \
+                patch.object(conversation.types, "Blob", lambda data, mime_type: MagicMock(data=data)):
+            talk = conversation.Conversation()
+            job = asyncio.create_task(talk.run(client))
+            try:
+                for _ in range(100):
+                    talk.hear(quiet)
+                talk.hear(loud)  # a click
+                await asyncio.sleep(0.15)
+                self.assertEqual(connections, [])
+                for _ in range(8):
+                    talk.hear(loud)
+                await asyncio.sleep(0.15)
+                self.assertEqual(connections, ["open"])
+                self.assertEqual(sent.count(loud), 9)  # nothing said before connecting is lost
+                self.assertLess(len(sent), 40)
+                await asyncio.sleep(0.4)
+                self.assertEqual(connections, ["open"])  # quiet alone does not end it
+                expired.set()
+                await asyncio.sleep(1.3)
+                self.assertEqual(connections, ["open", "closed"])  # nor does an empty room reopen it
+                conversation.engine.push_hud_input("hello")
+                await asyncio.sleep(0.15)
+                self.assertEqual(connections[2:], ["open"])
+                self.assertIn("hello", sent)
+                self.assertFalse(job.done())
+            finally:
+                job.cancel()
+                await asyncio.gather(job, return_exceptions=True)
+
+    async def test_steady_noise_is_not_speech(self):
+        talk = conversation.Conversation()
+        for _ in range(500):
+            talk.hear(b"\0\x06" * 640)
+        self.assertFalse(talk.wanted)
+
     def test_name_is_recognised(self):
         for text in ["Jarvis, hello", "hey jarvis's", "Okay Javis", "Jervis?"]:
             self.assertTrue(engine.says_name(text), text)
@@ -237,6 +295,7 @@ class LiveConversation(unittest.IsolatedAsyncioTestCase):
         talk = conversation.Conversation()
         state = conversation.hud_server.jarvis_state = {}
         talk.mic_heard_at -= 10
+        talk.attend()
         talk.hear(b"\x01\x00" * 4)
         job = asyncio.create_task(talk.watch_hud(None))
         await asyncio.sleep(0.02)

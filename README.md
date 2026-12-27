@@ -219,7 +219,7 @@ With a `GEMINI_API_KEY` set, Jarvis starts in live conversation mode: say "Jarvi
 - Say "be quiet" to silence him until you next say his name.
 - Say you're finished to close him.
 
-All microphone audio, including speech Jarvis ignores, and the results of commands you ask for (such as notes or clipboard text), are streamed to Google while this mode runs. Without a key or connection, Jarvis falls back to the basic command mode.
+Jarvis connects to Google when he hears someone speak and stays connected until Google ends the session, then waits for speech again. This saves requests, because Gemini's free tier allows only about 20 a day for this model. While connected, all microphone audio, including speech he ignores and the second before he connected, and the results of commands you ask for (such as notes or clipboard text), are streamed to Google. Constant voices, such as a television, make him reconnect each time. Without a key or connection, Jarvis falls back to the basic command mode.
 
 ---
 
