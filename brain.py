@@ -33,7 +33,7 @@ if GEMINI_API_KEY:
     try:
         client = genai.Client(api_key=GEMINI_API_KEY)
         config = types.GenerateContentConfig(system_instruction=JARVIS_SYSTEM_PROMPT)
-        chat = client.chats.create(model='gemini-2.0-flash', config=config)
+        chat = client.chats.create(model='gemini-flash-lite-latest', config=config)
         print("DEBUG: Neural Link established successfully.")
     except Exception as e:
         print(f"CRITICAL ERROR: Neural Link Initialization Failed: {e}")
@@ -254,7 +254,7 @@ def classify_intent(query):
 
     try:
         classification_response = client.models.generate_content(
-            model='gemini-2.0-flash',
+            model='gemini-flash-lite-latest',
             contents=prompt
         )
         import json
