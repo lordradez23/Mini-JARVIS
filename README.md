@@ -83,6 +83,8 @@ You don't need exact phrases.
 | Area | Examples |
 |---|---|
 | **Questions** | "What is the capital of Japan?", "Tell me about black holes" |
+| **Live web answers** | "Who is the president of Ghana?", "What's the latest on the World Cup?" |
+| **Daily briefing** | "Give me my briefing" (date, weather, headlines and to-dos) |
 | **Time, weather and news** | "What's today's date?", "What's the weather in Lagos?", "Give me the headlines" |
 | **Apps** | "Open Notepad", "Open Spotify", "Close Chrome" |
 | **Web** | "Search YouTube for lo-fi music", "Open github.com" |
@@ -96,7 +98,7 @@ You don't need exact phrases.
 | **Memory** | "Remember that I prefer tea", "What did we say about my project?", "Forget that" |
 | **Power** | "Shut down the PC" (he asks you to say yes first) |
 
-He can open Notepad, Calculator, Microsoft Edge and Spotify by name. Headlines are for the US and need a news key (see [Settings](#settings)).
+He can open Notepad, Calculator, Microsoft Edge and Spotify by name.
 
 ---
 
@@ -158,7 +160,6 @@ All settings go in `.env`. Only the first is needed for live conversation.
 |---|---|
 | `GEMINI_API_KEY` | Turns on live conversation |
 | `JARVIS_HEADPHONES` | Set to `1` to interrupt him by voice when you wear headphones |
-| `NEWS_API_KEY` | Headlines, from [NewsAPI](https://newsapi.org) |
 | `JARVIS_MEMORY_URL` | Address of your memory site |
 | `JARVIS_MEMORY_KEY` | Key for your memory site |
 
@@ -245,3 +246,5 @@ npm test
 ## License
 
 For personal and educational use. Inspired by Marvel's Iron Man; not affiliated with Marvel.
+
+The web search, news feed and daily briefing are modelled on [OpenJarvis](https://github.com/open-jarvis/OpenJarvis) (Apache 2.0). Web searches go to [You.com](https://you.com), which briefly refuses them if you make several close together. Headlines come from the BBC.

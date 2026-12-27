@@ -34,7 +34,9 @@ just "Yes?". Say nothing to filler or thinking aloud such as "uh", "okay" or "go
 The one exception: when the user says "in detail", "tell me more", or asks for steps, a list or a
 story, the short limit does not apply, so give a full answer of five or more sentences.
 Do not copy the length or style of earlier replies you can see.
-Use your tools for anything on this computer and for the time, date, weather or news. Answer
+Use your tools for anything on this computer and for the time, date, weather or news. Use
+search_web for anything recent or that may have changed, such as scores, prices or who holds a post;
+if the results do not answer it, say so. A daily briefing may take up to five sentences. Answer
 questions aloud; never open a website, search page, app or folder unless the user asked you to
 open it. Never
 claim an action is done before its tool says so, and say plainly when it failed or when you
@@ -57,6 +59,8 @@ TOOLS = {
     "get_date": ("Today's date.", {}, actions.get_date),
     "get_weather": ("Current weather for a city.", {"location": TEXT}, actions.get_weather),
     "get_news": ("Latest headlines.", {}, actions.get_news),
+    "search_web": ("Search the live web and read the results yourself. Opens nothing on screen.", {"query": TEXT}, actions.search_web),
+    "daily_briefing": ("Date, local weather, headlines and to-dos. Only when the user asks for a briefing or what their day looks like.", {}, actions.daily_briefing),
     "search_wikipedia": ("Look up a topic on Wikipedia.", {"query": TEXT}, actions.search_wikipedia),
     "calculate": ("Evaluate arithmetic such as 15*47.", {"expression": TEXT}, actions.calculate),
     "open_app": ("Open an application.", {"app_name": _choice("notepad", "calculator", "browser", "spotify")}, actions.open_app),

@@ -95,16 +95,46 @@ class Actions(unittest.TestCase):
             self.assertIn("Nothing was closed", actions.close_app("browser"))
             shell.assert_not_called()
 
-    def test_news_key_comes_from_env(self):
-        get = sys.modules["requests"].get
-        get.reset_mock()
-        with patch.dict(os.environ):
-            os.environ.pop("NEWS_API_KEY", None)
-            self.assertIn("NEWS_API_KEY", actions.get_news())
-            get.assert_not_called()
-            os.environ["NEWS_API_KEY"] = "test-key"
-            actions.get_news()
-            self.assertIn("apiKey=test-key", get.call_args.args[0])
+    def test_news_search_and_briefing(self):
+        class Offline(Exception):
+            pass
+        requests = sys.modules["requests"]
+        feed = b"<rss><channel><title>BBC</title>" + b"".join(b"<item><title>Story %d</title></item>" % n for n in range(5)) + b"</channel></rss>"
+        with patch.object(requests, "RequestException", Offline), patch.object(requests, "get") as get:
+            get.return_value = MagicMock(status_code=200, content=feed, text="Lagos: +30C")
+            self.assertEqual(actions.get_news(), "Top headlines from the BBC: Story 0. Story 1. Story 2.")
+            briefing = actions.daily_briefing()
+            self.assertIn("Lagos: +30C", briefing)
+            self.assertIn("Story 0", briefing)
+
+            get.return_value.json.return_value = {"results": {"web": [
+                {"title": "Final", "url": "https://x.test", "snippets": ["Spain won " + "x" * 5000]}, {"title": "Bare", "url": "u"}]}}
+            found = actions.search_web("who won & why")
+            self.assertIn("Spain won", found)
+            self.assertLess(len(found), 1000)
+            self.assertEqual(get.call_args.kwargs["params"]["query"], "who won & why")
+            get.return_value.json.return_value = {}
+            self.assertIn("found nothing", actions.search_web("x"))
+            get.return_value.status_code = 429
+            with patch.object(time, "sleep"):
+                self.assertIn("limit", actions.search_web("x"))
+
+            get.side_effect = Offline
+            self.assertIn("trouble", actions.get_news())
+            self.assertIn("couldn't reach", actions.search_web("x"))
+
+    def test_basic_mode_answers_from_the_web(self):
+        with patch.object(main.hud_server, "start_hud"), patch.object(engine, "speak") as speak, \
+             patch.object(engine, "listen", side_effect=["who won the final", "brief me", "goodbye"]), \
+             patch.object(actions, "search_web", return_value="Spain won"), \
+             patch.object(actions, "daily_briefing", return_value="It is Sunday."), \
+             patch.object(brain, "classify_intent", side_effect=lambda q: {"intent": "WEB_ANSWER"} if "won" in q else brain._local_classify(q)), \
+             patch.object(brain, "get_ai_response", return_value="Spain, sir.") as reply:
+            main.main()
+        self.assertIn("Spain won", reply.call_args_list[0].args[0])
+        said = [c.args[0] for c in speak.call_args_list]
+        self.assertIn("Spain, sir.", said)
+        self.assertIn("It is Sunday.", said)
 
 
 class BrokenMic(unittest.TestCase):

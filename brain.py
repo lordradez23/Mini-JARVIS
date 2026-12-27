@@ -65,6 +65,10 @@ def _local_classify(query):
                              "what is today", "current date", "day is it"]):
         return {"intent": "DATE"}
 
+    # ── Daily briefing ────────────────────────────────────────────
+    if _mentions(q, ["briefing", "brief me"]):
+        return {"intent": "BRIEFING"}
+
     # ── Hardware ──────────────────────────────────────────────────
     if _mentions(q, ["cpu", "ram", "battery", "memory usage",
                              "hardware", "how's my system", "system stats"]):
@@ -226,6 +230,7 @@ def classify_intent(query):
     - TIME: User asking for current time.
     - DATE: User asking for date or day.
     - WIKIPEDIA: User asking for information/search on a topic.
+    - WEB_ANSWER: User asking about something recent or changing: scores, prices, events, who holds a post.
     - APP_OPEN: User asking to open a specific application (Notepad, Calculator, Spotify, Browser).
     - APP_CLOSE: User asking to close an application.
     - SCREENSHOT: User asking to take a screenshot.
@@ -243,6 +248,7 @@ def classify_intent(query):
 
     Return ONLY a JSON object with 'intent' and 'parameter' (if applicable).
     Example: {{"intent": "WIKIPEDIA", "parameter": "Black Holes"}}
+    Example: {{"intent": "WEB_ANSWER", "parameter": "Who won the last World Cup?"}}
     Example: {{"intent": "APP_OPEN", "parameter": "notepad"}}
     Example: {{"intent": "NOTE", "parameter": "I need to buy eggs"}}
     Example: {{"intent": "ALARM", "parameter": "10 minutes"}}
