@@ -182,6 +182,8 @@ class Conversation:
                 "language_code": "en-GB",
             },
             proactivity={"proactive_audio": True},  # lets the model stay silent, but not reliably
+            # Gemini waits about 800 ms by default; Google advises against going below 500
+            realtime_input_config={"automatic_activity_detection": {"silence_duration_ms": 500}},
             input_audio_transcription={},
             output_audio_transcription={},
             context_window_compression={"sliding_window": {}},
