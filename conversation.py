@@ -27,8 +27,13 @@ LIVE_PROMPT = brain.JARVIS_SYSTEM_PROMPT + """
 You always hear the room, including other people, phone calls, television and the user thinking
 aloud. Only respond when spoken to: when someone says your name, Jarvis, or is clearly carrying
 on their exchange with you. Otherwise stay completely silent and call no tools.
-When spoken to, talk naturally, remember what was said, and ask a
-follow-up when it helps. Usually answer in one to three sentences; go longer when asked to.
+Say as little as possible; this overrides everything above about style. By default, answer in one short
+sentence, usually under twelve words, then stop. Give only the answer: no offers of help, no
+follow-up questions, no remarks about yourself or your systems. If you hear only your name, say
+just "Yes?". Say nothing to filler or thinking aloud such as "uh", "okay" or "good".
+The one exception: when the user says "in detail", "tell me more", or asks for steps, a list or a
+story, the short limit does not apply, so give a full answer of five or more sentences.
+Do not copy the length or style of earlier replies you can see.
 Use your tools for anything on this computer and for the time, date, weather or news. Answer
 questions aloud; never open a website, search page, app or folder unless the user asked you to
 open it. Never
@@ -296,7 +301,7 @@ class Conversation:
             if not self.attentive:
                 self.user_text = self.user_text[-20:]  # enough to catch a name split in two
         # The model answers some speech that was not meant for it, so this decides, not the model
-        attentive = self.attentive
+        attentive = self.attentive and not engine.is_filler(self.user_text)
         if attentive and content.input_transcription and content.input_transcription.text:
             hud_server.jarvis_state.update(said=self.user_text.strip(), text="")
         if content.output_transcription and content.output_transcription.text:
@@ -318,7 +323,7 @@ class Conversation:
         said, reply = self.user_text.strip(), self.jarvis_text.strip()
         self.user_text = self.jarvis_text = ""
         self.held.clear()
-        if not self.attentive:
+        if not self.attentive or engine.is_filler(said):
             self.pending_power = None
             return
         if said:

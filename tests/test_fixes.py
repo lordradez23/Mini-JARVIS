@@ -267,6 +267,18 @@ class LiveConversation(unittest.IsolatedAsyncioTestCase):
             talk.hear(b"\0\x06" * 640)
         self.assertFalse(talk.wanted)
 
+    async def test_filler_gets_no_reply(self):
+        for text, answered in [("Uh", False), ("Okay, good.", False), ("All right.", False),
+                               ("Good morning", True), ("Okay, what time is it?", True), ("Yes", True)]:
+            talk = conversation.Conversation()
+            talk.attend()
+            with patch.object(memory_client, "enabled", True), patch.object(memory_client, "save_turn") as save:
+                talk.handle(None, spoken(user=text))
+                talk.handle(None, spoken(jarvis="Indeed.", audio=b"xx", done=True))
+                await asyncio.sleep(0.05)
+            self.assertEqual(bool(talk.speaker._buffer), answered, text)
+            self.assertEqual(save.called, answered, text)
+
     def test_name_is_recognised(self):
         for text in ["Jarvis, hello", "hey jarvis's", "Okay Javis", "Jervis?"]:
             self.assertTrue(engine.says_name(text), text)

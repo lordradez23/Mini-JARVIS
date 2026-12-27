@@ -39,6 +39,10 @@ def wants_quiet(text):
     return bool(re.search(r"\b(be|keep|stay) (quiet|silent)\b|\bshut (the \w+ )?up\b|\bstop talking\b"
                           r"|^\W*(jarvis\W+)?quiet", text.lower()))
 
+def is_filler(text):
+    """True when the words need no reply, such as "uh" or "okay, good"."""
+    return bool(re.fullmatch(r"\W*((u+h+|u+m+|h+m+|mm+|ok(ay)?|good|cool|nice|great|al+ ?right|right)\b\W*)+", text.lower()))
+
 def report_state(status, **details):
     """Sends current Jarvis state to the HUD; text already on screen stays unless replaced."""
     try:
