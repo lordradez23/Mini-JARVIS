@@ -1,32 +1,39 @@
-import os
+import difflib
+import json
 import re
 import subprocess
 import webbrowser
+from functools import lru_cache
+
+from .windows import NICKNAMES
 
 def open_website(url):
     """Opens a website in the default browser."""
     webbrowser.open(url)
 
-def open_app(app_name):
-    """Opens a system application."""
-    apps = {
-        "notepad": "start notepad",
-        "calculator": "start calc",
-        "browser": "start msedge",
-        "spotify": "start spotify"
-    }
-    app_cmd = apps.get(app_name.lower())
-    if app_cmd:
-        os.system(app_cmd)
-        return f"Opening {app_name} for you, Anointed."
-    return f"I don't have a shortcut for {app_name} yet."
+@lru_cache(maxsize=1)
+def _installed_apps():
+    """Every app in the Start menu, as {lower-case name: Windows app ID}."""
+    listing = subprocess.run(
+        ["powershell", "-NoProfile", "-Command",
+         "[Console]::OutputEncoding = [Text.Encoding]::UTF8; ConvertTo-Json -Compress @(Get-StartApps)"],
+        capture_output=True, timeout=20, check=True).stdout
+    return {app["Name"].lower(): app["AppID"] for app in json.loads(listing) if "uninstall" not in app["Name"].lower()}
 
-def close_app(app_name):
-    """Closes a system application."""
-    # taskkill treats * as a wildcard, so only plain names may reach it
-    if not re.fullmatch(r"[\w .+-]+", app_name):
-        return "That doesn't look like a valid application name."
-    result = subprocess.run(["taskkill", "/F", "/IM", f"{app_name}.exe"], capture_output=True)
-    if result.returncode:
-        return f"Nothing was closed: Windows could not close a program called {app_name}.exe."
-    return f"Closed {app_name}."
+def open_app(app_name):
+    """Opens any app in the Start menu, allowing for small mishearings."""
+    wanted = app_name.lower().strip()
+    wanted = NICKNAMES.get(wanted, wanted)
+    if not wanted:
+        return "Which app should I open?"
+    try:
+        apps = _installed_apps()
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return "I couldn't get the list of apps from Windows."
+    whole_words = [name for name in apps if re.search(rf"\b{re.escape(wanted)}\b", name)]
+    name = wanted if wanted in apps else min(whole_words, key=len, default=None)
+    name = name or next(iter(difflib.get_close_matches(wanted, apps, 1, 0.85)), None)
+    if not name:
+        return f"I couldn't find an app called {app_name}."
+    subprocess.Popen(["explorer.exe", "shell:AppsFolder\\" + apps[name]])
+    return f"Opening {name.title()}."

@@ -14,6 +14,7 @@ __pycache__/
 # Files saved by Jarvis
 notes.txt
 jarvis_todo.txt
+jarvis_reminders.json*
 screenshot_*.png
 
 # VS Code settings

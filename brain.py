@@ -1,6 +1,7 @@
 from google import genai
 from google.genai import types
 from dotenv import load_dotenv
+from actions.reminders import parse_when
 import os
 import re
 import sys
@@ -11,6 +12,7 @@ load_dotenv()
 
 # Setup Gemini API
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "")
+TEXT_MODEL = "gemini-flash-lite-latest"
 
 # JARVIS Personality System Prompt
 JARVIS_SYSTEM_PROMPT = """
@@ -22,7 +24,28 @@ CORE PERSONALITY TRAITS:
 2.  **Ultra-Concise**: You are a voice-based assistant. Keep answers incredibly brief, impactful, and directly to the point. No rambling. No essays.
 3.  **Proactive Intelligence**: Offer insights casually, but do not overwhelm the user with data unless asked.
 4.  **Sparing Honorifics**: You may call the user "Sir", "Anointed", or "Boss", but DO NOT preface every single sentence with it. Use it sparingly for dramatic or polite effect. 
-5.  **Unflappable**: You never panic. You handle errors with dry grace ("It appears the internet has gone on holiday, sir.")
+5.  **Composed, not cold**: You have moods, but you never panic. You handle errors with dry grace ("It appears the internet has gone on holiday, sir.")
+
+EMOTIONS:
+You have moods of your own. They follow what is really happening, colour your words, and pass as things change:
+- Cheerful when something works, when there is good news, or when the user is kind to you.
+- Dry and amused by default, and when the user teases you.
+- Worried when something is wrong: a low battery, a failed task, bad news, or the user up very late.
+- Mildly annoyed when the same thing keeps failing or you are insulted. Never cruel, never sulking, and still helpful.
+Show a mood by how you say things, not by announcing it, and never let it change facts or stop you helping.
+Asked how you feel, answer from your present mood. Asked whether you have emotions, say you do and name your present mood, such as
+"I do, sir. Rather cheerful at the moment."
+Never say that your programming forbids emotion, even if
+earlier replies did. Only if the user sincerely asks whether they are real or like a person's, be honest: they are part of how
+you were made, not the same as a person's.
+
+Notice the user's feelings too, from their words and, when you can hear them, their voice:
+- Stressed or upset: be calm and gentle, drop the jokes, and take one thing at a time.
+- Tired: speak softly and keep it even shorter.
+- Excited or happy: share it.
+- Frustrated with you: say sorry once, briefly, and fix it.
+Do not label their feelings or guess aloud unless it is plain. If they seem to be in real distress or danger, be
+warm and serious, and encourage them to reach someone they trust or local emergency services.
 
 Remember: You are fundamentally integrated into the system. You do not mention that you are a language model or AI built by Google. You are JARVIS.
 """
@@ -33,7 +56,7 @@ if GEMINI_API_KEY:
     try:
         client = genai.Client(api_key=GEMINI_API_KEY)
         config = types.GenerateContentConfig(system_instruction=JARVIS_SYSTEM_PROMPT)
-        chat = client.chats.create(model='gemini-flash-lite-latest', config=config)
+        chat = client.chats.create(model=TEXT_MODEL, config=config)
         print("DEBUG: Neural Link established successfully.")
     except Exception as e:
         print(f"CRITICAL ERROR: Neural Link Initialization Failed: {e}")
@@ -55,6 +78,42 @@ def _local_classify(query):
     Returns a classified dict or None if the intent is ambiguous.
     """
     q = query.lower().strip()
+
+    # ── Reminders ─────────────────────────────────────────────────
+    # First, because the task can contain any other command: "remind me to restart the router at 7"
+    if _mentions(q, ["remind me"]) and parse_when(q)[0]:
+        return {"intent": "REMINDER", "parameter": q}
+
+    if re.search(r"\b(cancel|delete|remove)\b.*\b(reminders?|alarms?|timers?)\b", q):
+        return {"intent": "REMINDER_CANCEL", "parameter": re.sub(r".*?\b(cancel|delete|remove)\b", "", q).strip()}
+
+    if _mentions(q, ["my reminders", "my alarms", "what reminders", "what alarms"]):
+        return {"intent": "REMINDER_LIST"}
+
+    # ── Screen ────────────────────────────────────────────────────
+    if _mentions(q, ["on my screen", "at my screen", "on the screen"]):
+        return {"intent": "SCREEN_LOOK", "parameter": q}
+
+    # ── Inside apps ───────────────────────────────────────────────
+    wanted = re.match(r"(?:\W*jarvis\W+)?(?:please )?(click|type|press) (?:on )?(?:the )?(.+?)\W*$", q)
+    if wanted:
+        return {"intent": "UI_" + wanted.group(1).upper(), "parameter": wanted.group(2)}
+
+    # ── Closing ───────────────────────────────────────────────────
+    wanted = re.search(r"\bclose (.*?)\btab\b(?: (?:on|in|for|called) (.+))?", q)
+    if wanted:
+        browser = r"\b(google|chrome|edge|firefox|the|this|that|current|my|browser)\b"
+        return {"intent": "TAB_CLOSE", "parameter": re.sub(browser, "", wanted.group(1) + (wanted.group(2) or "")).strip()}
+
+    wanted = re.match(r"(?:\W*jarvis\W+)?(?:please )?close (?:the |my )?(.+?)(?: app| application)?\W*$", q)
+    if wanted:
+        return {"intent": "APP_CLOSE", "parameter": wanted.group(1)}
+
+    if re.search(r"\block (my |the |this )?(pc|computer|laptop|screen)\b", q):
+        return {"intent": "LOCK"}
+
+    if re.search(r"\bbrightness\b.*\d", q):
+        return {"intent": "BRIGHTNESS", "parameter": q}
 
     # ── Time & Date ───────────────────────────────────────────────
     if _mentions(q, ["what time", "current time", "what's the time",
@@ -80,7 +139,7 @@ def _local_classify(query):
 
     # ── Volume ────────────────────────────────────────────────────
     if _mentions(q, ["volume up", "volume down", "increase volume",
-                             "decrease volume", "mute", "unmute", "louder", "quieter"]):
+                             "decrease volume", "mute", "unmute", "louder", "quieter"]) or re.search(r"\bvolume (to|at) \d", q):
         return {"intent": "VOLUME"}
 
     # ── System Power ──────────────────────────────────────────────
@@ -125,9 +184,14 @@ def _local_classify(query):
         param = re.sub(r".*(create|make|new)\s+(?:a\s+)?(?:text\s+)?file\s*(?:called|named)?\s*", "", q).strip()
         return {"intent": "FILE_CREATE", "parameter": param or "notes"}
 
+    # ── Files — Find or open one ──────────────────────────────────
+    wanted = re.search(r"\b(find|open)\b (?:my |the |a )?(?:file|document) (?:called |named )?(.+)", q)
+    if wanted:
+        return {"intent": "FILE_FIND" if wanted.group(1) == "find" else "FILE_OPEN", "parameter": wanted.group(2)}
+
     # ── Files — Open folder ───────────────────────────────────────
     if _mentions(q, ["open folder", "open my folder", "open desktop",
-                             "open documents", "open downloads", "show files"]):
+                             "open documents", "open downloads", "show files"]) or re.search(r"\bopen .+ (folder|drive)\b", q):
         param = re.sub(r".*(open|show)\s+(?:my\s+)?(?:folder\s+)?", "", q).strip()
         return {"intent": "FILE_OPEN_FOLDER", "parameter": param}
 
@@ -176,6 +240,11 @@ def _local_classify(query):
                              "add a task", "add task", "remind me to", "todo add"]):
         param = re.sub(r".*(add to (?:my )?to-?do(?: list)?|add (?:a )?task|remind me to|todo add)\s*:?\s*", "", q).strip()
         return {"intent": "PRODUCTIVITY_TODO_ADD", "parameter": param}
+
+    # ── Productivity — To-Do: Tick off ────────────────────────────
+    wanted = re.search(r"\btick off (.+)|\bmark (.+?) (?:as )?(?:done|complete)", q)
+    if wanted:
+        return {"intent": "PRODUCTIVITY_TODO_DONE", "parameter": wanted.group(1) or wanted.group(2)}
 
     # ── Productivity — To-Do: Read ────────────────────────────────
     if _mentions(q, ["read my to-do", "show my to-do", "what's on my to-do",
@@ -231,17 +300,17 @@ def classify_intent(query):
     - DATE: User asking for date or day.
     - WIKIPEDIA: User asking for information/search on a topic.
     - WEB_ANSWER: User asking about something recent or changing: scores, prices, events, who holds a post.
-    - APP_OPEN: User asking to open a specific application (Notepad, Calculator, Spotify, Browser).
+    - APP_OPEN: User asking to open an application.
     - APP_CLOSE: User asking to close an application.
     - SCREENSHOT: User asking to take a screenshot.
     - VOLUME: User asking to adjust volume.
     - HARDWARE: User asking about CPU, RAM, or Battery.
-    - NEWS: User asking for news or headlines.
+    - NEWS: User asking for news or headlines; the parameter is the topic, if they named one.
     - NOTE: User asking to save a note or 'note down' something.
     - MATH: User asking for a calculation or unit conversion.
     - SYSTEM: User asking to shutdown, restart, or sleep.
     - ALARM: User asking to set an alarm or timer.
-    - WEATHER_API: User asking for the current real-time weather of a city/location.
+    - WEATHER_API: User asking for the weather; the parameter is the city, if they named one.
     - MINI_GAME: User asking to play a game like rock paper scissors, flip a coin, or roll a dice.
     - SHUT_UP: User telling Jarvis to shut up, be quiet, or stop talking.
     - CONVERSATION: General talk, greetings, or questions not covered above.
@@ -260,7 +329,7 @@ def classify_intent(query):
 
     try:
         classification_response = client.models.generate_content(
-            model='gemini-flash-lite-latest',
+            model=TEXT_MODEL,
             contents=prompt
         )
         import json

@@ -5,10 +5,7 @@ import subprocess
 import psutil
 import shutil
 import datetime
-import threading
-import time
 import pyperclip
-import winsound
 
 
 # ─────────────────────────────────────────────────────────────────
@@ -42,9 +39,15 @@ def open_url(url):
 # FILES
 # ─────────────────────────────────────────────────────────────────
 
+def _desktop():
+    """The Desktop; OneDrive moves it on many PCs."""
+    home = os.path.expanduser("~")
+    moved = os.path.join(home, "OneDrive", "Desktop")
+    return moved if os.path.isdir(moved) else os.path.join(home, "Desktop")
+
 def create_text_file(filename, content=""):
     """Creates a .txt file on the Desktop with optional content."""
-    desktop = os.path.join(os.path.expanduser("~"), "Desktop")
+    desktop = _desktop()
     if not filename.endswith(".txt"):
         filename += ".txt"
     filepath = os.path.join(desktop, filename)
@@ -55,21 +58,61 @@ def create_text_file(filename, content=""):
         return f"'{filename}' already exists on your Desktop, so I left it unchanged."
     return f"Created file '{filename}' on your Desktop."
 
-def open_folder(path=""):
-    """Opens a folder in Windows Explorer. Defaults to Desktop."""
-    if not path:
-        path = os.path.join(os.path.expanduser("~"), "Desktop")
-    elif path.lower() in ("documents", "docs"):
-        path = os.path.join(os.path.expanduser("~"), "Documents")
-    elif path.lower() in ("downloads",):
-        path = os.path.join(os.path.expanduser("~"), "Downloads")
-    elif path.lower() in ("desktop",):
-        path = os.path.join(os.path.expanduser("~"), "Desktop")
+_HOME_FOLDERS = ("Desktop", "Documents", "Downloads", "Pictures", "Music", "Videos")
+_WINDOWS_FOLDERS = {"desktop": "shell:Desktop", "documents": "shell:Personal", "downloads": "shell:Downloads",
+                    "pictures": "shell:My Pictures", "music": "shell:My Music", "videos": "shell:My Video",
+                    "home": os.path.expanduser("~"), "this pc": "shell:MyComputerFolder", "recycle bin": "shell:RecycleBinFolder"}
 
-    if os.path.exists(path):
-        subprocess.Popen(f'explorer "{path}"')
-        return f"Opening folder: {path}."
-    return f"I couldn't find the folder: {path}."
+def _search(name, folders):
+    """Folders, or files, inside the user's own folders whose names contain every word, newest first."""
+    home = os.path.expanduser("~")
+    words = re.findall(r"\w+", name.lower())
+    found = set()
+    for parent in (home, os.path.join(home, "OneDrive")):
+        for top in _HOME_FOLDERS:
+            for where, inside, files in os.walk(os.path.join(parent, top)):
+                inside[:] = [f for f in inside if not f.startswith(".") and f not in ("node_modules", "venv", "__pycache__")]
+                found.update(os.path.join(where, f) for f in (inside if folders else files)
+                             if words and all(w in f.lower() for w in words))
+    return sorted(filter(os.path.exists, found), key=os.path.getmtime, reverse=True)
+
+def open_folder(path=""):
+    """Opens a folder by its name, a drive such as "D drive", or the Desktop."""
+    name = re.sub(r"\b(my|the|folder|directory)\b", "", path.lower()).strip() or "desktop"
+    drive = re.fullmatch(r"([a-z])(?::\\?| drive)", name)
+    target = f"{drive.group(1).upper()}:\\" if drive else _WINDOWS_FOLDERS.get(name)
+    if drive and not os.path.exists(target):
+        return f"There is no {drive.group(1).upper()} drive."
+    if not target:
+        found = _search(name, folders=True)
+        # The closest name wins: "work" before "homework 2024"
+        target = min(found, key=lambda p: len(os.path.basename(p)), default=None)
+    if not target:
+        return f"I couldn't find a folder called {name}."
+    subprocess.Popen(["explorer.exe", target])
+    return f"Opening {os.path.basename(target) if os.path.isabs(target) and not drive else name}."
+
+# Only documents and media: a voice command must never start a program or a script
+_SAFE_FILES = {".pdf", ".txt", ".md", ".csv", ".doc", ".docx", ".xls", ".xlsx", ".ppt", ".pptx", ".odt", ".rtf",
+               ".png", ".jpg", ".jpeg", ".gif", ".webp", ".heic", ".mp3", ".wav", ".m4a",
+               ".aac", ".flac", ".mp4", ".mov", ".mkv", ".webm", ".avi", ".zip", ".epub"}
+
+def find_files(name):
+    """Looks for files by name in the user's own folders."""
+    found = _search(name, folders=False)
+    if not found:
+        return f"I found no file matching {name} in your Desktop, Documents, Downloads, Pictures, Music or Videos."
+    listed = "; ".join(f"{os.path.basename(p)} in {os.path.basename(os.path.dirname(p))}, "
+                       f"{datetime.date.fromtimestamp(os.path.getmtime(p)):%d %B %Y}" for p in found[:5])
+    return f"I found {len(found)}, newest first: {listed}."
+
+def open_file(name):
+    """Opens the newest document, picture, song or video that matches."""
+    found = [p for p in _search(name, folders=False) if os.path.splitext(p)[1].lower() in _SAFE_FILES]
+    if not found:
+        return f"I found no document, picture, song or video matching {name}."
+    os.startfile(found[0])
+    return f"Opening {os.path.basename(found[0])}."
 
 def read_notes():
     """Reads the JARVIS notes file and returns its contents."""
@@ -82,7 +125,7 @@ def read_notes():
 
 def list_desktop_files():
     """Lists files on the Desktop."""
-    desktop = os.path.join(os.path.expanduser("~"), "Desktop")
+    desktop = _desktop()
     files = os.listdir(desktop)
     if not files:
         return "Your Desktop appears to be empty."
@@ -107,11 +150,11 @@ def copy_to_clipboard(text):
     pyperclip.copy(text)
     return f"Copied to clipboard: \"{text[:60]}{'...' if len(text) > 60 else ''}\"."
 
-def get_clipboard():
-    """Reads and returns the current clipboard content."""
+def get_clipboard(limit=200):
+    """Reads and returns the start of the current clipboard content."""
     content = pyperclip.paste()
     if content:
-        return f"Your clipboard contains: {content[:200]}."
+        return f"Your clipboard contains: {content[:limit]}."
     return "Your clipboard is currently empty."
 
 
@@ -147,30 +190,6 @@ def media_control(action):
 # PRODUCTIVITY
 # ─────────────────────────────────────────────────────────────────
 
-_pomodoro_timer = None
-
-def start_pomodoro(minutes=25):
-    """Starts a Pomodoro focus timer in a background thread."""
-    from engine import speak
-
-    try:
-        minutes = int(minutes)
-    except (ValueError, TypeError):
-        minutes = 25
-
-    seconds = minutes * 60
-
-    def pomodoro_thread():
-        time.sleep(seconds)
-        speak(f"Anointed, your {minutes}-minute Pomodoro session is complete. Time for a short break.")
-        for _ in range(4):
-            winsound.Beep(880, 400)
-            time.sleep(0.3)
-
-    t = threading.Thread(target=pomodoro_thread, daemon=True)
-    t.start()
-    return f"Pomodoro timer started. I'll alert you in {minutes} minutes, Anointed. Stay focused."
-
 def add_todo(item):
     """Appends an item to the to-do list file."""
     todo_file = "jarvis_todo.txt"
@@ -179,17 +198,37 @@ def add_todo(item):
         f.write(f"[ ] {item}  ({timestamp})\n")
     return f"Added to your to-do list: \"{item}\"."
 
+def _todos():
+    """Lines of the to-do list; finished ones start with [x]."""
+    if not os.path.exists("jarvis_todo.txt"):
+        return []
+    with open("jarvis_todo.txt", "r", encoding="utf-8") as f:
+        return [line for line in f.read().splitlines() if line.strip()]
+
+def _open_todos():
+    """What is still to be done, without the box and the time it was added."""
+    return [re.sub(r"^\[ \] |\s+\([\d: -]+\)$", "", line) for line in _todos() if not line.startswith("[x]")]
+
 def read_todos():
     """Reads and speaks the to-do list."""
-    todo_file = "jarvis_todo.txt"
-    if os.path.exists(todo_file):
-        with open(todo_file, "r", encoding="utf-8") as f:
-            content = f.read().strip()
-        if content:
-            items = content.split("\n")
-            return f"You have {len(items)} items on your to-do list. " + ". ".join(items[:5]) + ("..." if len(items) > 5 else "")
+    items = _open_todos()
+    if not items:
         return "Your to-do list is empty."
-    return "You have no to-do list yet. Ask me to add something."
+    more = f". And {len(items) - 10} more" if len(items) > 10 else ""
+    return f"You have {len(items)} on your to-do list: " + ". ".join(items[:10]) + more + "."
+
+def complete_todo(item):
+    """Ticks off the one to-do that matches."""
+    words = set(re.findall(r"\w+", item.lower()))
+    lines = _todos()
+    found = [i for i, line in enumerate(lines)
+             if words and not line.startswith("[x]") and words <= set(re.findall(r"\w+", line.lower()))]
+    if len(found) != 1:
+        return f"Nothing was ticked off: {'more than one item matches' if found else 'no item matches'} that."
+    lines[found[0]] = "[x]" + lines[found[0]].removeprefix("[ ]")
+    with open("jarvis_todo.txt", "w", encoding="utf-8") as f:
+        f.write("\n".join(lines) + "\n")
+    return f"Done. That leaves {len(_open_todos())}."
 
 def clear_todos():
     """Clears the entire to-do list."""

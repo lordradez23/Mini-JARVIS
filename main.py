@@ -6,6 +6,10 @@ import os
 import sys
 import random
 import re
+import socket
+import time
+
+import requests
 from engine import report_state
 
 
@@ -18,21 +22,68 @@ def confirm_power(action):
     return False
 
 
+LIVE_RETRY = 1800  # seconds in basic mode before live voice is tried again
+
+
+def already_running():
+    """Two at once would both answer, for example from the desktop icon after starting at sign-in."""
+    try:
+        return "status" in requests.get("http://127.0.0.1:5000/state", timeout=1).json()
+    except (requests.RequestException, ValueError):
+        return False
+
+
+def wait_for_internet():
+    """Right after sign-in, Windows may need a moment to connect. Gives up after about a minute."""
+    for _ in range(20):
+        try:
+            socket.create_connection(("generativelanguage.googleapis.com", 443), timeout=2).close()
+            return
+        except OSError:
+            time.sleep(1)
+
+
+def talk_live(retry=False):
+    """Returns True once the user has finished talking, or False if live voice is unavailable."""
+    try:
+        import conversation
+        conversation.run(retry)
+        return True
+    except Exception as e:
+        print(f"[Live] Real-time voice unavailable, using basic mode: {e!r}")
+        return False
+
+
+def act_in_app(action, *args):
+    """Clicks or presses, asking first when it could send, buy or delete something."""
+    result = action(*args)
+    if isinstance(result, actions.NeedsYes):
+        engine.speak(result.question + " Say yes to confirm.")
+        if not engine.is_yes(engine.listen()):
+            return "Cancelled. Nothing was clicked."
+        result = action(*args, confirmed=result.key)
+    return result
+
+
 def main():
     """Main execution loop for Jarvis with intelligent intent routing."""
     # Launch the Visual HUD server in the background
     hud_server.start_hud()
+    actions.start_reminders()
 
     # Real-time conversation when Gemini is available; otherwise the command loop below
     if brain.client:
-        try:
-            import conversation
-            conversation.run()
+        wait_for_internet()
+        if talk_live():
             return
-        except Exception as e:
-            print(f"[Live] Real-time voice unavailable, using basic mode: {e!r}")
+    live_tried_at = time.monotonic()
 
     while True:
+        if brain.client and time.monotonic() - live_tried_at > LIVE_RETRY:
+            if talk_live(retry=True):
+                return
+            live_tried_at = time.monotonic()
+
         query = engine.listen()
 
         if query.lower() == "none" or not query:
@@ -83,13 +134,28 @@ def main():
                 msg = actions.close_app(app_name)
                 engine.speak(msg)
 
+            elif intent == "UI_CLICK":
+                engine.speak(act_in_app(actions.click_control, parameter))
+
+            elif intent == "UI_TYPE":
+                engine.speak(actions.type_text(parameter))
+
+            elif intent == "UI_PRESS":
+                engine.speak(act_in_app(actions.press_key, parameter))
+
+            elif intent == "TAB_CLOSE":
+                engine.speak(actions.close_tab(parameter))
+
             # 4. System Controls
             elif intent == "SCREENSHOT":
                 msg = actions.take_screenshot()
                 engine.speak(msg)
 
             elif intent == "VOLUME":
-                if "up" in query or "increase" in query: 
+                percent = re.search(r"\d+", query)
+                if percent:
+                    engine.speak(actions.set_volume(percent.group()))
+                elif "up" in query or "increase" in query: 
                     actions.control_volume("up")
                     engine.speak("Increasing volume.")
                 elif "down" in query or "decrease" in query: 
@@ -105,7 +171,7 @@ def main():
 
             elif intent == "NEWS":
                 engine.speak("Fetching the latest headlines for you, Anointed.")
-                headlines = actions.get_news()
+                headlines = actions.get_news(parameter or "")
                 engine.speak(headlines)
 
             elif intent == "SYSTEM":
@@ -141,6 +207,24 @@ def main():
                 msg = actions.set_alarm(duration)
                 engine.speak(msg)
                 
+            elif intent == "REMINDER":
+                engine.speak(actions.remind_from_speech(query))
+
+            elif intent == "REMINDER_LIST":
+                engine.speak(actions.list_reminders())
+
+            elif intent == "REMINDER_CANCEL":
+                engine.speak(actions.cancel_reminder(parameter))
+
+            elif intent == "SCREEN_LOOK":
+                engine.speak(actions.look_at_screen(query))
+
+            elif intent == "LOCK":
+                engine.speak(actions.lock_pc())
+
+            elif intent == "BRIGHTNESS":
+                engine.speak(actions.set_brightness(re.search(r"\d+", query).group()))
+
             elif intent == "WEATHER_API":
                 location = parameter or ""
                 msg = actions.get_weather(location)
@@ -194,6 +278,12 @@ def main():
                 name = parameter.strip() or "jarvis_new_file"
                 engine.speak(actions.create_text_file(name))
 
+            elif intent == "FILE_FIND":
+                engine.speak(actions.find_files(parameter))
+
+            elif intent == "FILE_OPEN":
+                engine.speak(actions.open_file(parameter))
+
             elif intent == "FILE_OPEN_FOLDER":
                 engine.speak(actions.open_folder(parameter))
 
@@ -232,6 +322,9 @@ def main():
                 else:
                     engine.speak("What would you like to add to your to-do list, Anointed?")
 
+            elif intent == "PRODUCTIVITY_TODO_DONE":
+                engine.speak(actions.complete_todo(parameter))
+
             elif intent == "PRODUCTIVITY_TODO_READ":
                 engine.speak(actions.read_todos())
 
@@ -264,6 +357,9 @@ def main():
 
 if __name__ == "__main__":
     try:
-        main()
+        if already_running():
+            print("Jarvis is already running.")
+        else:
+            main()
     except KeyboardInterrupt:
         print("Jarvis stopped.")

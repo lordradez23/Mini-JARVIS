@@ -6,6 +6,7 @@ const canvas = $('orb');
 const ctx = canvas.getContext('2d');
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
 let status = 'offline';
+let live = false;  // basic mode cannot be cut off
 let level = 0;   // latest loudness of Jarvis's voice
 let voice = 0;   // the same, smoothed
 let phase = 0;
@@ -57,6 +58,7 @@ function draw() {
 /* ── State ────────────────────────────────────────────────────────────── */
 function show(state) {
     status = state.status;
+    live = Boolean(state.levels);
     // Quiet speech is lifted so that it still moves the ring. Basic mode sends no levels.
     level = status !== 'speaking' ? 0 : state.levels ? Math.sqrt(state.levels.jarvis) : 0.5;
 
@@ -77,10 +79,19 @@ async function poll() {
     setTimeout(poll, 80);
 }
 
-/* ── Typing: any key opens the box, Escape or sending closes it ───────── */
+/* ── Typing: any key opens the box, Escape or sending closes it, and Escape silences Jarvis ───────── */
 const input = $('command-input');
+const send = command => fetch('/input', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ command })
+});
+
 document.addEventListener('keydown', event => {
-    if (event.key === 'Escape') input.blur();
+    if (event.key === 'Escape') {
+        input.blur();
+        if (live && status === 'speaking') send('be quiet').catch(() => {});  // offline shows on the page
+    }
     else if (event.key.length === 1 && !event.ctrlKey && !event.metaKey && !event.altKey) input.focus();
 });
 
@@ -89,11 +100,7 @@ $('command').addEventListener('submit', async event => {
     const command = input.value.trim();
     if (!command) return;
     try {
-        await fetch('/input', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ command })
-        });
+        await send(command);
         input.value = '';
         input.blur();
     } catch {

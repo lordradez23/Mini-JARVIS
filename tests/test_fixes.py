@@ -1,5 +1,6 @@
 """Run with: python -m unittest discover tests   (no mic, API key or packages needed)"""
 import asyncio
+import datetime
 import inspect
 import os
 import sys
@@ -24,6 +25,10 @@ import conversation
 import engine
 import main
 import memory_client
+from actions import apps, controls, reminders, windows
+from safety import redact
+
+actions.start_reminders = reminders.start_reminders = MagicMock()  # nothing is read out during tests
 
 
 class PowerConfirmation(unittest.TestCase):
@@ -65,6 +70,21 @@ class Keywords(unittest.TestCase):
             ("set an alarm for 10 minutes", "ALARM", "set an alarm for 10 minutes"),
             ("start a focus timer for 20 minutes", "PRODUCTIVITY_POMODORO", "20"),
             ("add to my to-do list buy milk", "PRODUCTIVITY_TODO_ADD", "buy milk"),
+            ("remind me to buy milk", "PRODUCTIVITY_TODO_ADD", "buy milk"),
+            ("remind me to restart the router at 7", "REMINDER", "remind me to restart the router at 7"),
+            ("cancel the alarm", "REMINDER_CANCEL", "the alarm"),
+            ("what are my reminders", "REMINDER_LIST", None),
+            ("set the volume to 40", "VOLUME", None),
+            ("what's on my screen", "SCREEN_LOOK", "what's on my screen"),
+            ("lock my pc", "LOCK", None),
+            ("jarvis, click the send button", "UI_CLICK", "send button"),
+            ("press enter", "UI_PRESS", "enter"),
+            ("close this tab on google", "TAB_CLOSE", ""),
+            ("jarvis, close the youtube tab", "TAB_CLOSE", "youtube"),
+            ("close the linkedin app", "APP_CLOSE", "linkedin"),
+            ("open my school folder", "FILE_OPEN_FOLDER", "school folder"),
+            ("find the file called budget", "FILE_FIND", "budget"),
+            ("mark buy milk as done", "PRODUCTIVITY_TODO_DONE", "buy milk"),
         ]:
             with self.subTest(query):
                 found = brain._local_classify(query) or {}
@@ -83,17 +103,85 @@ class Actions(unittest.TestCase):
             self.assertIn("already exists", actions.create_text_file("notes"))
             with open(os.path.join(home, "Desktop", "notes.txt")) as f:
                 self.assertEqual(f.read(), "keep")
+            os.makedirs(os.path.join(home, "OneDrive", "Desktop"))
+            actions.create_text_file("moved")
+            self.assertIn("moved.txt", actions.list_desktop_files())
 
-    def test_close_app_rejects_shell_and_wildcards(self):
-        with patch("subprocess.run") as run, patch("os.system") as shell:
-            for bad in ["x & calc", "*", "a|b", ""]:
-                actions.close_app(bad)
-            run.assert_not_called()
-            actions.close_app("notepad")
-            self.assertEqual(run.call_args.args[0], ["taskkill", "/F", "/IM", "notepad.exe"])
-            run.return_value.returncode = 128
-            self.assertIn("Nothing was closed", actions.close_app("browser"))
-            shell.assert_not_called()
+    def test_picks_the_right_control(self):
+        def control(name, kind="button"):
+            return controls.Control(name, kind, None)
+        shown = [control("Send"), control("Send feedback"), control("File", "menu"), control("Reply"), control("Reply"),
+                 control("Notes", "item"), control("Notes", "text box")]
+        self.assertEqual(controls._pick("the send button", shown).name, "Send")
+        self.assertEqual(controls._pick("file menu", shown).name, "File")
+        self.assertEqual(controls._pick("feedback", shown).name, "Send feedback")
+        self.assertEqual(controls._pick("notes", shown).kind, "item")
+        self.assertIn("2 called Reply", controls._pick("reply", shown))
+        self.assertIn("can't see", controls._pick("print", shown))
+        self.assertIn("could be any", controls._pick("sen d", [control("d sen one"), control("d sen two")]))
+
+    def test_risky_labels(self):
+        for label in ["Send", "Place order", "Pay now", "Delete chat", "Move to Recycle Bin", "OK", "Yes", "Don\u2019t save",
+                      "Don't save", "Post", "Sign out", "Allow", "Checkout", "Buy it now"]:
+            self.assertTrue(controls._RISKY.search(label.replace("\u2019", "'")), label)
+        for label in ["File", "Search", "Settings", "Bold", "Back", "Next", "Play", "Inbox"]:
+            self.assertFalse(controls._RISKY.search(label), label)
+
+    def test_basic_mode_asks_before_a_risky_click(self):
+        for reply, expected in [("yes", 1), ("no", 0)]:
+            clicked = []
+
+            def click(name, confirmed=None):
+                if not confirmed:
+                    return actions.NeedsYes("key", "Shall I click Send?")
+                clicked.append(name)
+                return "Clicked"
+            with patch.object(engine, "speak"), patch.object(engine, "listen", return_value=reply):
+                main.act_in_app(click, "send")
+            self.assertEqual(len(clicked), expected)
+
+    def test_closes_the_named_app_only(self):
+        shown = [(1, "claude", "Claude"), (2, "msedge", "LinkedIn"), (3, "msedge", "Microsoft\u200b Edge"),
+                 (4, "chrome", "Google Chrome"), (5, "winword", "Word"), (6, "notepad", "Notepad")]
+        for name, handles in [("Claude", [1]), ("LinkedIn", [2]), ("Edge", [3]), ("browser", [3]), ("chrome", [4]),
+                              ("Microsoft Word", [5]), ("excel", []), ("word", [5]), ("note pad", [6]), ("*", []), ("", []), ("x & calc", [])]:
+            with self.subTest(name), patch.object(windows, "_open_windows", return_value=shown), \
+                 patch.object(windows, "_tabs", return_value=[]), patch.object(windows, "ctypes") as win:
+                win.windll.user32.IsWindowVisible.return_value = 0
+                said = actions.close_app(name)
+                sent = win.windll.user32.PostMessageW.call_args_list
+                self.assertEqual(len(sent), len(handles))
+                self.assertEqual([c.args[0].value for c in sent], handles)
+                self.assertIn("Closed" if handles else "Nothing was closed", said)
+
+    def test_closes_one_tab_not_the_browser(self):
+        def tab(title, front=False):
+            return title, front, MagicMock()
+        for name, closed in [("", 1), ("this tab", 1), ("youtube", 0), ("bank", None), ("docs", None), ("news", 1), ("Google", 1)]:
+            tabs = [tab("YouTube"), tab("BBC News", True), tab("Docs one"), tab("Docs two"), tab("News")]
+            with self.subTest(name), patch.object(windows, "_tabs", side_effect=[tabs, tabs[1:]]), patch.object(time, "sleep"):
+                said = actions.close_tab(name)
+            self.assertEqual([i for i, t in enumerate(tabs) if t[2].Invoke.called], [] if closed is None else [closed])
+            self.assertIn("Nothing was closed" if closed is None else "Closed the tab", said)
+        with patch.object(windows, "_open_windows", return_value=[(1, "chrome", "Google Chrome")]), \
+             patch.object(windows, "_tabs", return_value=[tab("LinkedIn"), tab("Mail", True)]), \
+             patch.object(windows, "close_tab") as one:
+            actions.close_app("LinkedIn")  # only open as a tab
+            one.assert_called_once_with("LinkedIn")
+
+    def test_opens_any_folder(self):
+        with tempfile.TemporaryDirectory() as home, patch.object(os.path, "expanduser", return_value=home), \
+             patch("subprocess.Popen") as start:
+            for name in ["Homework 2024", "Work"]:
+                os.makedirs(os.path.join(home, "Documents", name))
+            for name, target in [("my downloads folder", "shell:Downloads"), ("", "shell:Desktop"),
+                                 ("work", os.path.join(home, "Documents", "Work")),
+                                 ("homework", os.path.join(home, "Documents", "Homework 2024"))]:
+                actions.open_folder(name)
+                self.assertEqual(start.call_args.args[0], ["explorer.exe", target])
+            start.reset_mock()
+            self.assertIn("couldn't find", actions.open_folder("taxes"))
+            start.assert_not_called()
 
     def test_news_search_and_briefing(self):
         class Offline(Exception):
@@ -101,10 +189,13 @@ class Actions(unittest.TestCase):
         requests = sys.modules["requests"]
         feed = b"<rss><channel><title>BBC</title>" + b"".join(b"<item><title>Story %d</title></item>" % n for n in range(5)) + b"</channel></rss>"
         with patch.object(requests, "RequestException", Offline), patch.object(requests, "get") as get:
-            get.return_value = MagicMock(status_code=200, content=feed, text="Lagos: +30C")
+            get.return_value = MagicMock(status_code=200, content=feed, text="")
             self.assertEqual(actions.get_news(), "Top headlines from the BBC: Story 0. Story 1. Story 2.")
-            briefing = actions.daily_briefing()
-            self.assertIn("Lagos: +30C", briefing)
+            self.assertIn("about chess", actions.get_news("chess"))
+            self.assertEqual(get.call_args.kwargs["params"]["q"], "chess")
+            with patch.object(actions.utility, "get_weather", return_value="Lagos is warm."):
+                briefing = actions.daily_briefing()
+            self.assertIn("Lagos is warm.", briefing)
             self.assertIn("Story 0", briefing)
 
             get.return_value.json.return_value = {"results": {"web": [
@@ -123,6 +214,57 @@ class Actions(unittest.TestCase):
             self.assertIn("trouble", actions.get_news())
             self.assertIn("couldn't reach", actions.search_web("x"))
 
+    def test_weather(self):
+        place = {"results": [{"name": "Lagos", "country": "Nigeria", "latitude": 6.4, "longitude": 3.4}]}
+        forecast = {"current": {"temperature_2m": 29.4, "weather_code": 2},
+                    "daily": {"time": ["2026-12-28", "2026-12-29", "2026-12-30"], "weather_code": [95, 51, 0],
+                              "temperature_2m_min": [27, 26, 26], "temperature_2m_max": [31, 30, 31],
+                              "precipitation_probability_max": [94, 73, 0]}}
+        requests = sys.modules["requests"]
+        with patch.object(requests, "RequestException", OSError), patch.object(requests, "get") as get:
+            get.return_value.json.side_effect = [place, forecast]
+            said = actions.get_weather("Lagos")
+            self.assertIn("In Lagos, Nigeria it is 29 degrees and partly cloudy", said)
+            self.assertIn("Tomorrow: drizzle, 26 to 30 degrees, 73 percent", said)
+            get.return_value.json.side_effect = [{}]
+            self.assertIn("couldn't find", actions.get_weather("Nowhere"))
+            get.side_effect = OSError
+            self.assertIn("couldn't reach", actions.get_weather("Lagos"))
+
+    def test_opens_installed_apps_only(self):
+        installed = {"google chrome": "Chrome", "microsoft word": "Word", "wordpad": "WP", "whatsapp": "WA", "photos": "P"}
+        with patch.object(apps, "_installed_apps", return_value=installed), patch("subprocess.Popen") as start:
+            for heard, app in [("Chrome", "Chrome"), ("word", "Word"), ("whats app", "WA")]:
+                actions.open_app(heard)
+                self.assertEqual(start.call_args.args[0], ["explorer.exe", "shell:AppsFolder\\" + app])
+            start.reset_mock()
+            self.assertIn("couldn't find", actions.open_app("photoshop"))
+            self.assertIn("Which app", actions.open_app(" "))
+            start.assert_not_called()
+
+    def test_finds_files_but_never_runs_programs(self):
+        with tempfile.TemporaryDirectory() as home, patch.object(os.path, "expanduser", return_value=home), \
+             patch.object(os, "startfile", create=True) as start:
+            os.makedirs(os.path.join(home, "Downloads", "work"))
+            for name in ["budget 2026.xlsx", "budget.exe", "budget.bat"]:
+                open(os.path.join(home, "Downloads", "work", name), "w").close()
+            self.assertIn("I found 3", actions.find_files("budget"))
+            self.assertIn("no file", actions.find_files("..."))
+            self.assertIn("budget 2026.xlsx", actions.open_file("budget"))
+            self.assertEqual(start.call_count, 1)
+            self.assertIn("no document", actions.open_file("budget exe"))
+            self.assertEqual(start.call_count, 1)
+
+    def test_secrets_are_hidden(self):
+        with patch.dict(os.environ, {"MY_API_KEY": "plain-words-key"}):
+            for text, secret in [("password: hunter2!", "hunter2"), ("My PIN is 4821", "4821"), ("API_KEY=abc", "abc"),
+                                 ("use plain-words-key", "plain-words-key"), ("AIza" + "x" * 35, "xxx"),
+                                 ("card 4242 4242 4242 4242", "4242"), ("Your OTP is 482913.", "482913")]:
+                self.assertNotIn(secret, redact(text))
+                self.assertIn("[hidden]", redact(text))
+        for text in ["Call 08031234567 at 7:30", "The spinach is 4 dollars", "Order 1234567890123", "It is 29 degrees"]:
+            self.assertEqual(redact(text), text)
+
     def test_basic_mode_answers_from_the_web(self):
         with patch.object(main.hud_server, "start_hud"), patch.object(engine, "speak") as speak, \
              patch.object(engine, "listen", side_effect=["who won the final", "brief me", "goodbye"]), \
@@ -135,6 +277,114 @@ class Actions(unittest.TestCase):
         said = [c.args[0] for c in speak.call_args_list]
         self.assertIn("Spain, sir.", said)
         self.assertIn("It is Sunday.", said)
+
+
+class Saved(unittest.TestCase):
+    """Reminders and to-dos, in a folder of their own."""
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.addCleanup(os.chdir, os.getcwd())
+        os.chdir(folder.name)
+
+    def test_times(self):
+        now = datetime.datetime(2026, 12, 28, 15, 0)  # a Monday
+        for text, expected in [
+            ("in 20 minutes", "28 15:20"), ("10 minutes", "28 15:10"), ("a 10-minute timer", "28 15:10"),
+            ("in an hour", "28 16:00"), ("in half an hour", "28 15:30"), ("in 2 hours and 15 minutes", "28 17:15"),
+            ("in an hour and a half", "28 16:30"), ("in 1.5 hours", "28 16:30"), ("in 3 days", "31 15:00"),
+            ("at 7", "28 19:00"), ("at 2", "29 02:00"), ("at 7:30", "28 19:30"), ("at 7 am", "29 07:00"),
+            ("7:30 p.m.", "28 19:30"), ("by 5 o'clock", "28 17:00"), ("at noon", "29 12:00"),
+            ("at midnight", "29 00:00"), ("at 12 am", "29 00:00"), ("at 12:15 pm", "29 12:15"),
+            ("tonight", "28 20:00"), ("tonight at 9", "28 21:00"), ("tomorrow", "29 09:00"),
+            ("tomorrow at 7", "29 07:00"), ("tomorrow at 3", "29 15:00"), ("at 6:30 am tomorrow", "29 06:30"),
+            ("on friday at 5 pm", "01 17:00"), ("monday at 9 am", "04 09:00"), ("19:45", "28 19:45"),
+            ("2026-12-30 08:00", "30 08:00"),
+            ("today at 9 am", None), ("2026-12-01", None), ("at 25:00", None), ("soon", None), ("buy 3 eggs", None),
+            ("in a month", None),
+        ]:
+            with self.subTest(text):
+                due = reminders.parse_when(text, now)[0]
+                self.assertEqual(due and due.strftime("%d %H:%M"), expected)
+
+    def test_reminder_from_one_sentence(self):
+        for sentence in ["jarvis, remind me to call mum in 20 minutes", "in 20 minutes remind me to call mum",
+                         "remind me in 20 minutes to call mum"]:
+            self.assertTrue(actions.remind_from_speech(sentence).endswith(": call mum."), sentence)
+        self.assertIn("I need a time", actions.remind_from_speech("remind me to call mum"))
+        self.assertIn("No reminder was set", actions.set_reminder("call mum", "whenever"))
+        self.assertEqual(len(reminders._load()), 3)
+
+    def test_due_reminders_are_said_once_even_after_a_restart(self):
+        actions.set_reminder("call mum", "in 1 hour")
+        actions.set_alarm("tomorrow at 9 am")
+        self.assertIn("call mum", actions.list_reminders())
+        items = reminders._load()
+        items[0]["due"] = "2026-01-02T09:00:00"  # came due while Jarvis was closed
+        reminders._save(items)
+        with patch.object(engine, "speak") as speak, patch.object(time, "sleep"):
+            reminders._announce_due()
+            reminders._announce_due()
+        speak.assert_called_once()
+        self.assertIn("missed this", speak.call_args.args[0])
+        self.assertIn("call mum", speak.call_args.args[0])
+        self.assertFalse(engine.announcing)
+        self.assertEqual(len(reminders._load()), 1)
+
+    def test_cancel_needs_one_match(self):
+        actions.set_reminder("call mum", "in 1 hour")
+        actions.set_reminder("call the bank", "in 2 hours")
+        actions.start_pomodoro(25)
+        self.assertIn("more than one", actions.cancel_reminder("call"))
+        self.assertIn("no reminder matches", actions.cancel_reminder("dentist"))
+        self.assertIn("call mum", actions.cancel_reminder("my reminder to call mum"))
+        self.assertIn("focus session", actions.cancel_reminder("the timer"))
+        self.assertEqual([i["text"] for i in reminders._load()], ["a reminder: call the bank"])
+        self.assertIn("all 1", actions.cancel_reminder("all my reminders"))
+
+    def test_damaged_file_is_kept(self):
+        with open(reminders.FILE, "w") as f:
+            f.write("{oops")
+        self.assertIn("no reminders", actions.list_reminders())
+        self.assertTrue(os.path.exists(reminders.FILE + ".damaged"))
+
+    def test_todos_can_be_ticked_off(self):
+        for item in ["buy milk", "buy bread", "call mum"]:
+            actions.add_todo(item)
+        self.assertEqual(actions.read_todos(), "You have 3 on your to-do list: buy milk. buy bread. call mum.")
+        self.assertIn("more than one", actions.complete_todo("buy"))
+        self.assertIn("leaves 2", actions.complete_todo("Milk"))
+        self.assertIn("no item", actions.complete_todo("milk"))
+        self.assertNotIn("milk", actions.read_todos())
+
+
+class BackToLive(unittest.TestCase):
+    def test_only_one_jarvis_runs(self):
+        requests = sys.modules["requests"]
+        with patch.object(requests, "RequestException", OSError), patch.object(requests, "get") as get:
+            get.return_value.json.return_value = {"status": "listening"}
+            self.assertTrue(main.already_running())
+            get.return_value.json.return_value = {"other": "program"}
+            self.assertFalse(main.already_running())
+            get.side_effect = OSError
+            self.assertFalse(main.already_running())
+
+    def test_waits_for_the_internet(self):
+        with patch.object(main.socket, "create_connection", side_effect=[OSError, OSError, MagicMock()]) as connect, \
+             patch.object(main.time, "sleep"):
+            main.wait_for_internet()
+        self.assertEqual(connect.call_count, 3)
+
+    def test_live_voice_is_tried_again_later(self):
+        with patch.object(main.hud_server, "start_hud"), patch.object(brain, "client", MagicMock()), \
+             patch.object(main, "wait_for_internet"), \
+             patch.object(conversation, "run", side_effect=[ConnectionError("quota"), ConnectionError("quota"), None]) as run, \
+             patch.object(main.time, "monotonic", side_effect=[0, 60, 1900, 1900, 1960, 3800]), \
+             patch.object(engine, "listen", return_value="none") as listen:
+            main.main()
+        self.assertEqual([c.args for c in run.call_args_list], [(False,), (True,), (True,)])
+        self.assertEqual(listen.call_count, 3)
 
 
 class BrokenMic(unittest.TestCase):
@@ -173,15 +423,62 @@ class LiveConversation(unittest.IsolatedAsyncioTestCase):
                 talk.handle(None, spoken(user="yes", done=True))
                 self.assertEqual([c.args[0] for c in power.call_args_list], expected)
 
+    async def says_yes_to_click(self, talk):
+        """Whether a click on Send goes through now."""
+        done = []
+
+        def click(name, app="", risky=False, confirmed=None):
+            if confirmed != ("click", name, 1):
+                return actions.NeedsYes(("click", name, 1), f"Shall I click {name}?")
+            done.append(name)
+            return "Clicked"
+        with patch.dict(conversation.TOOLS, {"click_control": ("", {}, click)}), \
+             patch.object(conversation.asyncio, "sleep", AsyncMock()):
+            # A "confirmed" made up by the model must not count
+            await talk.run_tool("click_control", {"name": "Send", "confirmed": ("click", "Send", 1)})
+        return bool(done)
+
+    async def test_risky_clicks_need_a_spoken_yes(self):
+        for reply, allowed in [("Yes.", True), ("Jarvis, yes please", True), ("no", False), ("yesterday", False),
+                               ("yes, no wait", False), ("what does it say?", False)]:
+            with self.subTest(reply):
+                talk = conversation.Conversation()
+                talk.handle(None, spoken(user="Jarvis, yes, send it"))
+                self.assertFalse(await self.says_yes_to_click(talk))
+                self.assertFalse(await self.says_yes_to_click(talk))  # repeated before he has even asked
+                talk.handle(None, spoken(jarvis="Shall I click Send?", done=True))
+                talk.handle(None, spoken(user=reply))
+                self.assertEqual(await self.says_yes_to_click(talk), allowed)
+                talk.handle(None, spoken(done=True))
+                talk.handle(None, spoken(user="yes"))
+                if allowed:  # one yes is good for one click
+                    self.assertFalse(await self.says_yes_to_click(talk))
+
+    async def test_a_yes_does_not_carry_over_to_another_button(self):
+        talk, seen = conversation.Conversation(), []
+        talk.attend()
+        talk.pending_click, talk.asked, talk.user_text = ("click", "Send", 1), True, "yes"
+
+        def click(name, confirmed=None):
+            seen.append(confirmed)
+            return actions.NeedsYes(("click", name, 1), "Shall I click Delete?")
+        with patch.dict(conversation.TOOLS, {"click_control": ("", {}, click)}):
+            self.assertIn("Not done yet", await talk.run_tool("click_control", {"name": "Delete"}))
+        self.assertEqual(seen, [("click", "Send", 1)])  # the button's own key no longer matches
+        self.assertEqual(talk.pending_click, ("click", "Delete", 1))
+        self.assertFalse(talk.asked)
+
     async def test_only_responds_when_spoken_to(self):
         talk = conversation.Conversation()
         call = SimpleNamespace(id="1", name="clear_todos", args={})
         with patch.dict(conversation.TOOLS, {"clear_todos": ("", {}, MagicMock(return_value="ok"))}) as tools:
             # Speech meant for someone else: no sound, no action, and an overheard yes confirms nothing
             talk.pending_power = "shutdown"
+            talk.pending_click, talk.asked = ("click", "Send", 1), True
             talk.handle(None, spoken(user="yes, put the rice on", audio=b"\1\1"))
             await talk.answer_tool(AsyncMock(), call)
             tools["clear_todos"][2].assert_not_called()
+            self.assertFalse(await self.says_yes_to_click(talk))
             with patch.object(actions, "system_state") as power:
                 talk.handle(None, spoken(done=True))
                 power.assert_not_called()
@@ -307,6 +604,48 @@ class LiveConversation(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(client.aio.live.connect.call_count, 1)
             job.cancel()
             await asyncio.gather(job, return_exceptions=True)
+
+    async def test_retry_gives_up_at_once(self):
+        client = MagicMock()
+        client.aio.live.connect.side_effect = ConnectionError("quota")
+        with patch.object(memory_client, "enabled", False), self.assertRaises(ConnectionError):
+            await conversation.Conversation().run(client, retry=True)
+        self.assertEqual(client.aio.live.connect.call_count, 1)
+
+    async def test_a_spoken_reminder_is_not_heard_as_the_user(self):
+        talk = conversation.Conversation()
+        with patch.object(engine, "announcing", True):
+            for _ in range(20):
+                talk.hear(b"\0\x20" * 640)
+        self.assertFalse(talk.wanted)
+        self.assertTrue(talk.mic.empty())
+
+    async def test_typed_quiet_cuts_him_off(self):
+        talk, session = conversation.Conversation(), AsyncMock()
+        talk.attend()
+        talk.speaker.add(b"\1\1")
+        engine.push_hud_input("be quiet")
+        job = asyncio.create_task(talk.watch_hud(session))
+        await asyncio.sleep(0.02)
+        job.cancel()
+        self.assertFalse(talk.speaker.active)
+        self.assertFalse(talk.attentive)
+        session.send_realtime_input.assert_not_called()
+
+    async def test_tool_results_are_redacted(self):
+        talk, session = conversation.Conversation(), AsyncMock()
+        talk.attend()
+        with patch.dict(conversation.TOOLS, {"read_notes": ("", {}, lambda: "password: hunter2")}), \
+             patch.object(conversation.types, "FunctionResponse") as sent:
+            await talk.answer_tool(session, SimpleNamespace(id="1", name="read_notes", args={}))
+        self.assertEqual(sent.call_args.kwargs["response"], {"result": "password: [hidden]"})
+
+    async def test_a_repeated_call_closes_one_tab(self):
+        talk, close = conversation.Conversation(), MagicMock(return_value="ok")
+        with patch.dict(conversation.TOOLS, {"close_tab": ("", {}, close)}):
+            for name in ["youtube", "youtube", "news"]:
+                await talk.run_tool("close_tab", {"name": name})
+        self.assertEqual([c.kwargs["name"] for c in close.call_args_list], ["youtube", "news"])
 
     async def test_steady_noise_is_not_speech(self):
         talk = conversation.Conversation()

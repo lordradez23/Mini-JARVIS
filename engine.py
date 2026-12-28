@@ -8,6 +8,8 @@ HUD_URL = "http://127.0.0.1:5000/state"
 
 FOLLOW_UP = 10  # seconds after Jarvis speaks when his name is not needed
 _last_spoke = float("-inf")
+_speak_lock = threading.Lock()  # a reminder can come due while Jarvis is talking
+announcing = False  # True while a reminder is read out
 
 # Shared queue for commands coming in from the HUD browser input
 _hud_input_queue = []
@@ -27,8 +29,9 @@ def hud_input_waiting():
     return bool(_hud_input_queue)
 
 def is_yes(text):
-    """True only when the reply starts with a clear yes."""
-    return bool(re.match(r"(yes|confirm)\b", text.strip().lower()))
+    """True only when the reply starts with a clear yes and takes nothing back."""
+    text = text.strip().lower()
+    return bool(re.match(r"(jarvis\W+)?(yes|confirm)\b", text)) and not re.search(r"\b(no|not|don'?t|wait|stop|cancel)\b", text)
 
 def says_name(text):
     """True when Jarvis is named, including common mishearings."""
@@ -53,9 +56,13 @@ def report_state(status, **details):
 def speak(text):
     """Converts text to speech with thread-safe initialization."""
     global _last_spoke
-    print(f"\nJarvis: {text}")
-    report_state("speaking", text=text)
+    with _speak_lock:
+        print(f"\nJarvis: {text}")
+        report_state("speaking", text=text)
+        _say_aloud(text)
+        _last_spoke = time.monotonic()
 
+def _say_aloud(text):
     try:
         engine = pyttsx3.init()
         engine.setProperty('rate', 145)
@@ -72,7 +79,6 @@ def speak(text):
         print("DEBUG: TTS Finished Speaking.")
     except Exception as e:
         print(f"TTS Error: {e}")
-    _last_spoke = time.monotonic()
 
 import speech_recognition as sr
 
@@ -89,7 +95,8 @@ def listen():
     print("  🎤  LISTENING (Speak now, or use the HUD browser) ...")
     print("─" * 50)
 
-    in_conversation = time.monotonic() - _last_spoke < FOLLOW_UP
+    spoke_before = _last_spoke
+    in_conversation = time.monotonic() - spoke_before < FOLLOW_UP
     query_result = [None]
     done = threading.Event()
 
@@ -131,6 +138,8 @@ def listen():
 
     # Check if we got something from the microphone
     query = query_result[0]
+    if announcing or _last_spoke != spoke_before:
+        query = None  # the microphone heard a reminder being read out
     if not query or not (in_conversation or says_name(query)):
         report_state("idle")
         return "none"
