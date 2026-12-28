@@ -605,6 +605,36 @@ class LiveConversation(unittest.IsolatedAsyncioTestCase):
             job.cancel()
             await asyncio.gather(job, return_exceptions=True)
 
+    async def test_no_waiting_after_a_sudden_drop_or_a_refused_resume(self):
+        for ending in [RuntimeError("1006 dropped"), ConnectionError("due for renewal")]:
+            with self.subTest(ending):
+                talk, client, tried = conversation.Conversation(), MagicMock(), []
+                talk.resume_handle = "old"
+                talk.converse = AsyncMock(side_effect=[ending, None])
+
+                def connect(**_):
+                    tried.append(talk.resume_handle)
+                    if len(tried) > 1 and talk.resume_handle:
+                        raise RuntimeError("1008 already connected to an existing client")
+                    session = MagicMock()
+                    session.__aenter__, session.__aexit__ = AsyncMock(), AsyncMock(return_value=False)
+                    return session
+                client.aio.live.connect.side_effect = connect
+                engine.push_hud_input("hello")  # someone wants him throughout
+                with patch.object(memory_client, "enabled", False), \
+                     patch.object(conversation.asyncio, "sleep", AsyncMock()) as sleep:
+                    await talk.run(client)
+                engine.pop_hud_input()
+                self.assertEqual(tried, ["old", None])
+                self.assertFalse([c for c in sleep.await_args_list if c.args[0] >= 1])
+
+    async def test_waking_from_sleep_drops_the_dead_connection(self):
+        talk = conversation.Conversation()
+        clock = SimpleNamespace(monotonic=MagicMock(side_effect=[0, 0, 0, 600]))
+        with patch.object(conversation, "time", clock), patch.object(talk, "show_status"), \
+             self.assertRaisesRegex(RuntimeError, "asleep"):
+            await asyncio.wait_for(talk.watch_hud(AsyncMock()), 2)
+
     async def test_retry_gives_up_at_once(self):
         client = MagicMock()
         client.aio.live.connect.side_effect = ConnectionError("quota")

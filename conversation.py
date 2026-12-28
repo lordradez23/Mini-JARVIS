@@ -304,7 +304,12 @@ class Conversation:
 
     async def watch_hud(self, session):
         """Forwards typed commands, keeps the HUD status current, and ends the session."""
+        ticked = time.monotonic()
         while True:
+            if time.monotonic() - ticked > 5:
+                # Otherwise the first words after waking go to a dead connection for up to 40 seconds
+                raise RuntimeError("The PC was asleep")
+            ticked = time.monotonic()
             typed = engine.pop_hud_input()
             if typed and engine.wants_quiet(typed):
                 self.silence()
@@ -477,7 +482,7 @@ class Conversation:
             if not starting:
                 await self.wait_until_wanted()
             starting = False
-            connected_at = None
+            connected_at, resuming = None, self.resume_handle
             try:
                 async with client.aio.live.connect(model=MODEL, config=self.config(await briefing)) as session:
                     connected_at = time.monotonic()
@@ -491,10 +496,14 @@ class Conversation:
                 if healthy:
                     allowed = 3
                     briefing = asyncio.create_task(asyncio.to_thread(load_briefing))
+                if not isinstance(e, ConnectionError):
+                    self.resume_handle = None  # after a sudden drop, Google refuses to resume for a while
+                if resuming and not healthy:
+                    self.resume_handle = None
+                    failures -= 1  # only the old conversation was refused, so start a new one at once
+                    continue
                 if failures >= allowed:
                     raise
-                if failures == 2:
-                    self.resume_handle = None  # it may have expired
                 await asyncio.sleep(failures)
 
 

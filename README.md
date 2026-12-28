@@ -197,7 +197,7 @@ All settings go in `.env`. Only the first is needed for live conversation.
 2. It connects to Gemini Live straight away. If it has to reconnect later, it sends the last second too, so the first word isn't lost.
 3. Gemini answers with speech, and can call the functions in `actions/`.
 4. Jarvis plays a reply only if you said his name or were already talking with him.
-5. When Google ends the session, he waits for speech again before reconnecting. If the break is short, the conversation carries on where it stopped.
+5. When Google ends the session, he waits for speech again before reconnecting. If the break is short, the conversation carries on where it stopped. After a sudden drop, or when the PC wakes from sleep, he starts a new one straight away.
 
 | File | Purpose |
 |---|---|
